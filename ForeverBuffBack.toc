@@ -1,0 +1,19 @@
+## Interface: 16001, 16002
+## Title: ForeverBuffBack
+## Notes: Shows who buffed you, with one click to buff them back and one to thank them. Out of combat only. /fbb or the minimap icon for options.
+## Author: Olsen Forever
+## Category: Olsen Forever
+## Version: 1.0.0
+## IconTexture: Interface\Icons\Spell_Holy_WordFortitude
+## SavedVariables: ForeverBuffBackDB
+## SavedVariablesPerCharacter: ForeverBuffBackCharDB
+## OptionalDeps: LibSharedMedia-3.0, SharedMedia, EllesmereUI
+
+Libs\LibStub\LibStub.lua
+Libs\CallbackHandler-1.0\CallbackHandler-1.0.lua
+Libs\LibDataBroker-1.1\LibDataBroker-1.1.lua
+Libs\LibDBIcon-1.0\LibDBIcon-1.0.lua
+Spells.lua
+Toast.lua
+Detect.lua
+Menu.lua
