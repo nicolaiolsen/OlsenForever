@@ -1,0 +1,37 @@
+# Olsen Forever
+
+Small addons for WoW Forever, with one shared settings window. This repo sits on the game's AddOns folder and ignores every other addon in it.
+
+- `OlsenForever`: the main addon. It holds the settings window (`/olsen` or the minimap icon), the controls and sounds the modules share, and the third-party libraries. The modules don't load without it.
+- [`OlsenForeverBuffBack`](OlsenForeverBuffBack/README.md): shows who buffed you, with one click to buff them back (`/fbb`)
+- [`OlsenForeverSnackBar`](OlsenForeverSnackBar/README.md): the best food and drink in your bags as two buttons (`/snackbar`)
+- [`OlsenForeverWorldBuffs`](OlsenForeverWorldBuffs/README.md): sound and toast for world buffs and Well Fed (`/fwb`)
+
+The switch next to each tab turns that module on or off for all characters, after a reload.
+
+## Install
+
+Clone somewhere outside the game, copy the `OlsenForever*` folders into `_forever_\Interface\AddOns`, and restart the game:
+
+```
+git clone https://github.com/nicolaiolsen/OlsenForever.git
+```
+
+To work in the AddOns folder itself, copy the hidden `.git` folder, `.gitignore` and this file there too.
+
+## Adding a module
+
+Make a folder whose name starts with `OlsenForever`; Git picks it up by itself. Its `.toc` needs:
+
+```
+## Dependencies: OlsenForever
+## X-OlsenForever-Module: Name of the tab
+```
+
+and its code calls `OlsenForever.RegisterModule` while loading. `OlsenForeverSnackBar/Menu.lua` is a short example.
+
+## Main addon files
+
+- `Sounds.lua`: the alert sounds and the dropdown for choosing one
+- `Widgets.lua`: the rows and controls settings pages are made of
+- `Window.lua`: the window, tabs, on/off switches and minimap icon

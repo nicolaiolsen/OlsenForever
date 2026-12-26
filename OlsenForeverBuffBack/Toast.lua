@@ -410,7 +410,7 @@ function ns.ShowToast(info)
 
     toast:Show()
     toast.intro:Play()
-    if ns.db.playSound then ns.PlayByName(ns.db.sound) end
+    if ns.db.playSound then OlsenForever.PlaySound(ns.db.sound, "Map Ping") end
 end
 
 -- Your cast went through. Unless you already thanked them, the toast stays with its time

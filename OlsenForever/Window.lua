@@ -1,0 +1,214 @@
+-- The settings window with one tab per module, and the minimap icon.
+--
+-- A module is an addon of its own. Its .toc needs:
+--     ## Dependencies: OlsenForever
+--     ## X-OlsenForever-Module: <name of its tab>
+-- and its code calls OlsenForever.RegisterModule once while loading.
+local _, ns = ...
+
+local WINDOW = { 8 / 255, 8 / 255, 10 / 255, 0.95 }
+local ICON = "Interface\\Icons\\INV_Misc_Gear_01"
+local HEADER, SIDEBAR, PAD, TAB = 34, 176, 14, 34
+local MIN_HEIGHT = 300 -- of the part below the header
+
+local modules = {} -- [addon name] = { build, onHide, page }
+local tabs = {} -- in the order of the game's addon list
+local window, reload, current
+
+-- options.build(page) fills the page the first time it is opened. options.onHide()
+-- runs when the page closes or another tab is opened. Returns a function that
+-- refreshes the page after a setting changed elsewhere.
+function OlsenForever.RegisterModule(addon, options)
+    modules[addon] = options
+    return function()
+        if options.page then options.page:Refresh() end
+    end
+end
+
+---------------------------------------------------------------- Modules on and off
+
+local function IsEnabled(addon)
+    return C_AddOns.GetAddOnEnableState(addon) > 0
+end
+
+local function ToggleEnabled(addon)
+    if IsEnabled(addon) then
+        C_AddOns.DisableAddOn(addon)
+    else
+        C_AddOns.EnableAddOn(addon)
+    end
+end
+
+-- The game only loads or drops an addon on a reload.
+local function UpdateReload()
+    local needed = false
+    for _, tab in ipairs(tabs) do
+        if IsEnabled(tab.addon) ~= (modules[tab.addon] ~= nil) then needed = true end
+    end
+    reload:SetShown(needed)
+end
+
+---------------------------------------------------------------- Tabs
+
+local offPages = {} -- the same as `modules`, for those switched off
+
+local function BuildOffPage(page)
+    local text = ns.Text(page, 13, ns.SOFT)
+    text:SetPoint("TOPLEFT", 0, -8)
+    text:SetText("Switched off. Switch it on and reload to use it.")
+end
+
+local function GetPage(addon)
+    offPages[addon] = offPages[addon] or { build = BuildOffPage }
+    local module = modules[addon] or offPages[addon]
+    if not module.page then
+        local page = ns.CreatePage(window)
+        page:SetPoint("TOPLEFT", SIDEBAR + PAD, -HEADER - PAD)
+        module.build(page)
+        page:SetSize(ns.PAGE_WIDTH, math.max(page.height, 1))
+        page:SetScript("OnHide", module.onHide)
+        module.page = page
+    end
+    return module.page
+end
+
+local function Select(addon)
+    if current == addon then return end
+    if current then GetPage(current):Hide() end
+    current = addon
+    local page = GetPage(addon)
+    window:SetHeight(HEADER + math.max(MIN_HEIGHT, page.height + PAD * 2, #tabs * TAB + 60))
+    page:Show()
+    for _, tab in ipairs(tabs) do tab.selected:SetShown(tab.addon == addon) end
+end
+
+local function CreateTab(addon, title)
+    local tab = CreateFrame("Button", nil, window)
+    tab.addon = addon
+    tab:SetSize(SIDEBAR - 1, TAB)
+    tab:SetPoint("TOPLEFT", 1, -HEADER - 1 - #tabs * TAB)
+    ns.HoverWash(tab)
+    tab:SetScript("OnClick", function() Select(addon) end)
+
+    tab.selected = CreateFrame("Frame", nil, tab)
+    tab.selected:SetAllPoints()
+    tab.selected:Hide()
+    local wash = tab.selected:CreateTexture(nil, "BACKGROUND")
+    wash:SetAllPoints()
+    wash:SetColorTexture(1, 1, 1, 0.08)
+    local bar = tab.selected:CreateTexture(nil, "ARTWORK")
+    bar:SetPoint("TOPLEFT")
+    bar:SetPoint("BOTTOMLEFT")
+    bar:SetWidth(2)
+    bar:SetColorTexture(ns.ACCENT[1], ns.ACCENT[2], ns.ACCENT[3], 1)
+
+    local icon = tab:CreateTexture(nil, "ARTWORK")
+    icon:SetSize(18, 18)
+    icon:SetPoint("LEFT", 12, 0)
+    icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    icon:SetTexture(C_AddOns.GetAddOnMetadata(addon, "IconTexture") or ICON)
+    local text = ns.Text(tab, 13, ns.TEXT)
+    text:SetPoint("LEFT", icon, "RIGHT", 8, 0)
+    text:SetText(title)
+
+    tab.switch = ns.CreateSwitch(tab, function() return IsEnabled(addon) end, function()
+        ToggleEnabled(addon)
+        UpdateReload()
+    end)
+    tab.switch:SetPoint("RIGHT", -10, 0)
+    tinsert(tabs, tab)
+end
+
+---------------------------------------------------------------- Window
+
+local function CreateWindow()
+    local eui = EllesmereUI and EllesmereUI.ELLESMERE_GREEN
+    if eui and eui.r then ns.ACCENT = { eui.r, eui.g, eui.b } end
+    local accent = ns.ACCENT
+
+    window = CreateFrame("Frame", "OlsenForeverWindow", UIParent)
+    window:Hide()
+    window:SetSize(SIDEBAR + ns.PAGE_WIDTH + PAD * 2, HEADER + MIN_HEIGHT)
+    window:SetPoint("CENTER", 0, 60)
+    window:SetFrameStrata("DIALOG")
+    window:SetClampedToScreen(true)
+    window:SetMovable(true)
+    window:EnableMouse(true)
+    window:RegisterForDrag("LeftButton")
+    window:SetScript("OnDragStart", window.StartMoving)
+    window:SetScript("OnDragStop", window.StopMovingOrSizing)
+    tinsert(UISpecialFrames, "OlsenForeverWindow") -- Escape closes it
+    ns.Box(window, WINDOW)
+
+    local title = ns.Text(window, 14, accent)
+    title:SetPoint("TOPLEFT", PAD, -11)
+    title:SetText("Olsen Forever")
+    local px = ns.Pixel()
+    local line = window:CreateTexture(nil, "ARTWORK")
+    line:SetPoint("TOPLEFT", 1, -HEADER)
+    line:SetPoint("TOPRIGHT", -1, -HEADER)
+    line:SetHeight(px)
+    line:SetColorTexture(accent[1], accent[2], accent[3], 0.6)
+    local divider = window:CreateTexture(nil, "ARTWORK")
+    divider:SetPoint("TOPLEFT", SIDEBAR, -HEADER)
+    divider:SetPoint("BOTTOMLEFT", SIDEBAR, 1)
+    divider:SetWidth(px)
+    divider:SetColorTexture(1, 1, 1, 0.1)
+
+    local close = CreateFrame("Button", nil, window)
+    close:SetSize(24, 24)
+    close:SetPoint("TOPRIGHT", -6, -5)
+    ns.HoverWash(close)
+    local x = ns.Text(close, 14, ns.SOFT)
+    x:SetPoint("CENTER")
+    x:SetText("x")
+    close:SetScript("OnClick", function() window:Hide() end)
+
+    reload = ns.CreateButton(window, SIDEBAR - 24, "Reload to apply", function() ReloadUI() end)
+    reload:SetPoint("BOTTOMLEFT", 12, 12)
+
+    for i = 1, C_AddOns.GetNumAddOns() do
+        local addon = C_AddOns.GetAddOnInfo(i)
+        local name = C_AddOns.GetAddOnMetadata(addon, "X-OlsenForever-Module")
+        if name then CreateTab(addon, name) end
+    end
+    window:SetScript("OnShow", function() -- the game's own addon list can change these too
+        for _, tab in ipairs(tabs) do tab.switch.Paint() end
+        UpdateReload()
+    end)
+end
+
+-- Opens the window, on the tab of `addon` if given. Closes it if it is already there.
+function OlsenForever.Toggle(addon)
+    if not window then CreateWindow() end
+    if window:IsShown() and (not addon or addon == current) then
+        window:Hide()
+        return
+    end
+    addon = addon or current or (tabs[1] and tabs[1].addon)
+    if addon then Select(addon) end
+    window:Show()
+end
+
+SLASH_OLSENFOREVER1 = "/olsen"
+SlashCmdList.OLSENFOREVER = function() OlsenForever.Toggle() end
+
+---------------------------------------------------------------- Minimap icon
+
+local login = CreateFrame("Frame")
+login:RegisterEvent("PLAYER_LOGIN")
+login:SetScript("OnEvent", function()
+    OlsenForeverDB = OlsenForeverDB or {}
+    OlsenForeverDB.minimap = OlsenForeverDB.minimap or {} -- LibDBIcon keeps the icon's position here
+    local launcher = LibStub("LibDataBroker-1.1"):NewDataObject("OlsenForever", {
+        type = "launcher",
+        text = "Olsen Forever",
+        icon = ICON,
+        OnClick = function() OlsenForever.Toggle() end,
+        OnTooltipShow = function(tooltip)
+            tooltip:AddLine("Olsen Forever")
+            tooltip:AddLine("Click to open or close the settings", 1, 1, 1)
+        end,
+    })
+    LibStub("LibDBIcon-1.0"):Register("OlsenForever", launcher, OlsenForeverDB.minimap)
+end)

@@ -1,4 +1,6 @@
-# ForeverBuffBack
+# Buff Back
+
+Part of [Olsen Forever](../README.md); needs the main `OlsenForever` addon.
 
 A small WoW Forever addon that shows who just buffed you, with one click to buff them back and one to thank them.
 
@@ -11,23 +13,11 @@ A small WoW Forever addon that shows who just buffed you, with one click to buff
 - Counts buffs from other players that last at least 5 minutes, refreshes included.
 - Works out of combat only. Buffs you get during a fight are not shown afterwards.
 
-Click the minimap button or type `/fbb` for the settings: the buff to give back (saved per character), time on screen, sound, party and raid members, trades, the timer bar, a test button and moving the toasts.
-
-## Install
-
-Clone into the AddOns folder. The folder must be called `ForeverBuffBack`:
-
-```
-cd "C:\Program Files (x86)\World of Warcraft\_forever_\Interface\AddOns"
-git clone https://github.com/nicolaiolsen/ForeverBuffBack.git
-```
-
-Restart the game afterwards.
+Open the Olsen Forever window or type `/fbb` for the settings: the buff to give back (saved per character), time on screen, sound, party and raid members, trades, the timer bar, a test button and moving the toasts.
 
 ## Files
 
 - `Spells.lua`: the buffs each class can give, and the macros behind the buttons
 - `Toast.lua`: the toasts
 - `Detect.lua`: notices new buffs and trades, and remembers who you buffed
-- `Menu.lua`: settings, minimap button and startup
-- `Libs`: third-party libraries for the minimap button
+- `Menu.lua`: the settings page and startup

@@ -1,5 +1,6 @@
 -- Sound and toast when a world buff is gained or refreshed in a capital city,
 -- and when Well Fed is gained or refreshed anywhere.
+local ADDON = ...
 
 -- Every food's Well Fed is a spell of its own, but they share the name. This ID is only
 -- used for that name and the icon.
@@ -20,14 +21,6 @@ local CITIES = {
     [1458] = true, -- Undercity
 }
 
-local BUILTIN_SOUNDS = {
-    { "Raid Warning", SOUNDKIT.RAID_WARNING },
-    { "Ready Check", SOUNDKIT.READY_CHECK },
-    { "Alarm Clock", SOUNDKIT.ALARM_CLOCK_WARNING_3 },
-    { "Whisper", SOUNDKIT.TELL_MESSAGE },
-    { "Weapon Oil", 3084 }, -- the game's own sound for applying a wizard or mana oil
-}
-
 local SETTLE_TIME = 3 -- silent seconds after entering a city, while buffs load in
 local FRESH_TIME = 5 -- Well Fed older than this was already there, so it stays silent
 local TOAST_HOLD, TOAST_FADE = 2, 1
@@ -35,29 +28,6 @@ local TOAST_HEIGHT, TOAST_SPACING = 24, 4
 
 local isSecret = issecretvalue or function() return false end
 local db
-
----------------------------------------------------------------- Sound
-
--- Sounds shared by other addons (BigWigs, EllesmereUI, ...), if any.
-local function SharedMedia()
-    return LibStub and LibStub("LibSharedMedia-3.0", true)
-end
-
-local function PlayByName(name)
-    for _, s in ipairs(BUILTIN_SOUNDS) do
-        if s[1] == name and s[2] then
-            PlaySound(s[2], "Master")
-            return
-        end
-    end
-    local lsm = SharedMedia()
-    local path = lsm and lsm:Fetch("sound", name, true)
-    if path then
-        PlaySoundFile(path, "Master")
-    else
-        PlaySound(SOUNDKIT.RAID_WARNING, "Master") -- the chosen sound's addon is gone
-    end
-end
 
 ---------------------------------------------------------------- Toast
 
@@ -169,7 +139,7 @@ end
 
 local function Alert(buff)
     local cfg = db.buffs[buff.id]
-    if cfg.playSound then PlayByName(cfg.sound) end
+    if cfg.playSound then OlsenForever.PlaySound(cfg.sound, "Raid Warning") end
     if cfg.showToast then ShowToast(buff) end
 end
 
@@ -266,141 +236,34 @@ foodEvents:SetScript("OnEvent", CheckWellFed)
 
 ---------------------------------------------------------------- Menu
 
-local window
-
-local function CreateCheck(label, cfg, key, x, y)
-    local check = CreateFrame("CheckButton", nil, window, "UICheckButtonTemplate")
-    check:SetSize(26, 26)
-    check:SetPoint("TOPLEFT", x, y)
-    check:SetChecked(cfg[key])
-    check:SetScript("OnClick", function(self) cfg[key] = self:GetChecked() and true or false end)
-
-    local text = window:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-    text:SetPoint("LEFT", check, "RIGHT", 2, 0)
-    text:SetText(label)
-end
-
-local function CreateSoundDropdown(cfg, x, y)
-    local dropdown = CreateFrame("DropdownButton", nil, window, "WowStyle1DropdownTemplate")
-    dropdown:SetPoint("TOPLEFT", x, y)
-    dropdown:SetWidth(190)
-
-    local function IsSelected(name) return cfg.sound == name end
-    local function Select(name)
-        cfg.sound = name
-        PlayByName(name)
-    end
-
-    dropdown:SetupMenu(function(_, root)
-        root:SetScrollMode(300)
-        local seen = {}
-        for _, s in ipairs(BUILTIN_SOUNDS) do
-            if s[2] then
-                seen[s[1]] = true
-                root:CreateRadio(s[1], IsSelected, Select, s[1])
-            end
+OlsenForever.RegisterModule(ADDON, {
+    build = function(page)
+        for _, buff in ipairs(BUFFS) do
+            local cfg = db.buffs[buff.id]
+            page:AddHeader(buff.name)
+            page:AddRow("Play sound"):AddSwitch(cfg, "playSound"):AddMenu(OlsenForever.SoundMenu(cfg, "sound"))
+            page:AddRow("Show toast"):AddSwitch(cfg, "showToast"):AddButton("Test", function() Alert(buff) end)
         end
-        local lsm = SharedMedia()
-        if lsm then
-            for _, name in ipairs(lsm:List("sound")) do
-                if name ~= "None" and not seen[name] then
-                    root:CreateRadio(name, IsSelected, Select, name)
-                end
-            end
-        end
-    end)
-end
+        page:AddButtons({
+            function() return moving and "Lock toasts" or "Move toasts" end,
+            function() SetMoving(not moving) end,
+        })
+    end,
+    onHide = function() SetMoving(false) end,
+})
 
-local function CreateButton(label, width)
-    local button = CreateFrame("Button", nil, window, "UIPanelButtonTemplate")
-    button:SetSize(width, 24)
-    button:SetText(label)
-    return button
-end
-
-local function CreateSection(buff, y)
-    local cfg = db.buffs[buff.id]
-
-    local header = window:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    header:SetPoint("TOPLEFT", 18, y)
-    header:SetText(buff.name)
-
-    CreateCheck("Play sound", cfg, "playSound", 16, y - 18)
-    CreateSoundDropdown(cfg, 130, y - 18)
-    CreateCheck("Show toast", cfg, "showToast", 16, y - 46)
-
-    local test = CreateButton("Test", 80)
-    test:SetPoint("TOPLEFT", 130, y - 48)
-    test:SetScript("OnClick", function() Alert(buff) end)
-end
-
-local function CreateWindow()
-    window = CreateFrame("Frame", "ForeverWorldBuffsWindow", UIParent, "BasicFrameTemplateWithInset")
-    window:Hide()
-    window:SetSize(345, 78 + #BUFFS * 88)
-    window:SetPoint("CENTER", 0, -80)
-    window:SetFrameStrata("DIALOG")
-    window:SetMovable(true)
-    window:SetClampedToScreen(true)
-    window:EnableMouse(true)
-    window:RegisterForDrag("LeftButton")
-    window:SetScript("OnDragStart", window.StartMoving)
-    window:SetScript("OnDragStop", window.StopMovingOrSizing)
-    tinsert(UISpecialFrames, "ForeverWorldBuffsWindow") -- Escape closes it
-
-    local title = window:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-    title:SetPoint("TOP", 0, -5)
-    title:SetText("ForeverWorldBuffs")
-
-    for i, buff in ipairs(BUFFS) do
-        CreateSection(buff, -38 - (i - 1) * 88)
-    end
-
-    local move = CreateButton("Move toast", 120)
-    move:SetPoint("BOTTOM", 0, 14)
-    move:SetScript("OnClick", function(self)
-        SetMoving(not moving)
-        self:SetText(moving and "Lock toast" or "Move toast")
-    end)
-    window:SetScript("OnHide", function()
-        SetMoving(false)
-        move:SetText("Move toast")
-    end)
-end
-
-local function ToggleWindow()
-    if not db then return end
-    if not window then CreateWindow() end
-    window:SetShown(not window:IsShown())
-end
-
-SLASH_FOREVERWORLDBUFFS1 = "/fwb"
-SLASH_FOREVERWORLDBUFFS2 = "/ony"
-SlashCmdList.FOREVERWORLDBUFFS = ToggleWindow
-
-local function CreateMinimapIcon()
-    local launcher = LibStub("LibDataBroker-1.1"):NewDataObject("ForeverWorldBuffs", {
-        type = "launcher",
-        text = "ForeverWorldBuffs",
-        icon = "Interface\\Icons\\INV_Misc_Head_Dragon_01",
-        OnClick = ToggleWindow,
-        OnTooltipShow = function(tooltip)
-            tooltip:AddLine("ForeverWorldBuffs")
-            tooltip:AddLine("Click to open or close the menu", 1, 1, 1)
-        end,
-    })
-    LibStub("LibDBIcon-1.0"):Register("ForeverWorldBuffs", launcher, db.minimap)
-end
+SLASH_OLSENFOREVERWORLDBUFFS1 = "/fwb"
+SLASH_OLSENFOREVERWORLDBUFFS2 = "/ony"
+SlashCmdList.OLSENFOREVERWORLDBUFFS = function() OlsenForever.Toggle(ADDON) end
 
 ---------------------------------------------------------------- Startup
 
 local function LoadSettings()
-    ForeverWorldBuffsDB = ForeverWorldBuffsDB or {}
-    db = ForeverWorldBuffsDB
+    OlsenForeverWorldBuffsDB = OlsenForeverWorldBuffsDB or {}
+    db = OlsenForeverWorldBuffsDB
     db.x = db.x or 0
     db.y = db.y or 250
     db.buffs = db.buffs or {}
-    db.minimap = db.minimap or {} -- LibDBIcon keeps the icon's position here
     for _, buff in ipairs(BUFFS) do
         db.buffs[buff.id] = db.buffs[buff.id]
             or { playSound = true, sound = buff.sound, showToast = true }
@@ -412,7 +275,6 @@ zoneEvents:RegisterEvent("PLAYER_LOGIN")
 zoneEvents:SetScript("OnEvent", function(self, event)
     if event == "PLAYER_LOGIN" then
         LoadSettings()
-        CreateMinimapIcon()
         foodEvents:RegisterUnitEvent("UNIT_AURA", "player")
         self:RegisterEvent("PLAYER_ENTERING_WORLD")
         self:RegisterEvent("ZONE_CHANGED_NEW_AREA")

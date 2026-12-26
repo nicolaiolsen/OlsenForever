@@ -1,11 +1,11 @@
 -- The two buttons, their layout, and the events. Nothing refreshes in combat:
 -- one update runs when it ends.
-local ADDON, ns = ...
+local _, ns = ...
 
 local DEFAULTS = { size = 36, spacing = 4, vertical = false, locked = false }
 local MAX_RETRIES = 10
 
-local bar = CreateFrame("Frame", "ForeverSnackBarFrame", UIParent)
+local bar = CreateFrame("Frame", "OlsenForeverSnackBarFrame", UIParent)
 bar:SetSize(1, 1)
 bar:SetPoint("CENTER")
 bar:SetMovable(true)
@@ -65,8 +65,8 @@ local function CreateSnackButton(name, emptyIcon, emptyText, conjureSpell)
     return b
 end
 
-local foodButton = CreateSnackButton("ForeverSnackBarFood", "Interface\\Icons\\INV_Misc_Food_15", "No usable food", 587)
-local drinkButton = CreateSnackButton("ForeverSnackBarDrink", "Interface\\Icons\\INV_Drink_07", "No usable drink", 5504)
+local foodButton = CreateSnackButton("OlsenForeverSnackBarFood", "Interface\\Icons\\INV_Misc_Food_15", "No usable food", 587)
+local drinkButton = CreateSnackButton("OlsenForeverSnackBarDrink", "Interface\\Icons\\INV_Drink_07", "No usable drink", 5504)
 
 -- Mages: right-click conjures. The spell is cast by name, without a rank, so the game
 -- always uses the highest rank known.
@@ -174,12 +174,12 @@ mover:SetScript("OnMouseUp", function(_, button)
     if button == "RightButton" then
         ns.db.locked = true
         ns.Update()
-        if ns.RefreshOptions then ns.RefreshOptions() end
+        ns.RefreshOptions()
     end
 end)
 mover:SetScript("OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-    GameTooltip:SetText("Forever Snack Bar")
+    GameTooltip:SetText("Snack Bar")
     GameTooltip:AddLine("Drag to move. Right-click to lock.", 1, 1, 1)
     GameTooltip:AddLine("The buttons work once it is locked.", 0.7, 0.7, 0.7)
     GameTooltip:Show()
@@ -214,27 +214,12 @@ function Queue(delay)
 end
 
 local function LoadSettings()
-    ForeverSnackBarDB = ForeverSnackBarDB or {}
-    local db = ForeverSnackBarDB
+    OlsenForeverSnackBarDB = OlsenForeverSnackBarDB or {}
+    local db = OlsenForeverSnackBarDB
     for key, value in pairs(DEFAULTS) do
         if db[key] == nil then db[key] = value end
     end
-    db.minimap = db.minimap or {}
     ns.db = db
-end
-
-local function CreateMinimapButton()
-    local launcher = LibStub("LibDataBroker-1.1"):NewDataObject(ADDON, {
-        type = "launcher",
-        label = "Forever Snack Bar",
-        icon = "Interface\\Icons\\INV_Misc_Food_15",
-        OnClick = function() ns.ToggleOptions() end,
-        OnTooltipShow = function(tooltip)
-            tooltip:AddLine("Forever Snack Bar")
-            tooltip:AddLine("Click to open settings.", 1, 1, 1)
-        end,
-    })
-    LibStub("LibDBIcon-1.0"):Register(ADDON, launcher, ns.db.minimap)
 end
 
 local events = CreateFrame("Frame")
@@ -242,7 +227,6 @@ events:RegisterEvent("PLAYER_LOGIN")
 events:SetScript("OnEvent", function(self, event)
     if event == "PLAYER_LOGIN" then
         LoadSettings()
-        CreateMinimapButton()
         for _, name in ipairs({
             "PLAYER_ENTERING_WORLD", "BAG_UPDATE_DELAYED", "BAG_UPDATE_COOLDOWN", "PLAYER_LEVEL_UP",
             "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "UI_SCALE_CHANGED", "DISPLAY_SIZE_CHANGED",
@@ -259,6 +243,3 @@ events:SetScript("OnEvent", function(self, event)
         Queue(0.3) -- lets a burst of bag changes, or a level-up, settle
     end
 end)
-
-SLASH_FOREVERSNACKBAR1 = "/snackbar"
-SlashCmdList.FOREVERSNACKBAR = function() ns.ToggleOptions() end

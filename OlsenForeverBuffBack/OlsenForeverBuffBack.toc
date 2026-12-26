@@ -1,0 +1,16 @@
+## Interface: 16001, 16002
+## Title: Olsen Forever: Buff Back
+## Notes: Shows who buffed you or traded with you, with one click to buff them back and one to thank them. Out of combat only. /fbb for options.
+## Author: Olsen Forever
+## Category: Olsen Forever
+## Version: 1.2.0
+## IconTexture: Interface\Icons\Spell_Holy_WordFortitude
+## Dependencies: OlsenForever
+## X-OlsenForever-Module: Buff Back
+## SavedVariables: OlsenForeverBuffBackDB
+## SavedVariablesPerCharacter: OlsenForeverBuffBackCharDB
+
+Spells.lua
+Toast.lua
+Detect.lua
+Menu.lua
