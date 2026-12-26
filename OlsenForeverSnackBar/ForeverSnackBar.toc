@@ -1,0 +1,16 @@
+## Interface: 16001, 16002
+## Title: Forever Snack Bar
+## Notes: Two buttons: the best food and the best drink in your bags. Never picks buff food.
+## Author: Olsen Forever
+## Category: Olsen Forever
+## Version: 1.1.0
+## SavedVariables: ForeverSnackBarDB
+## IconTexture: Interface\Icons\INV_Misc_Food_15
+
+Libs\LibStub.lua
+Libs\CallbackHandler-1.0.lua
+Libs\LibDataBroker-1.1.lua
+Libs\LibDBIcon-1.0.lua
+Picker.lua
+Core.lua
+Options.lua
