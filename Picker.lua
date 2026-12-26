@@ -1,19 +1,41 @@
 -- Picks the best food and the best drink in the bags:
---   1. usable now (level and any other requirement met) and not buff food
+--   1. usable now (level and any other requirement met) and plain food or drink
 --   2. restores the most
 --   3. conjured over regular when they restore the same
 local _, ns = ...
 
 local CONSUMABLE, FOOD_AND_DRINK = 0, 5 -- item class and subclass
-local FOOD_SPELL, DRINK_SPELL, WELL_FED_SPELL = 433, 430, 19705
 
--- Any of these in a tooltip means the item gives a buff.
-local BUFF_PHRASES = { "well fed", "if you spend at least", "experience gained" }
-
--- Buff items whose tooltip has none of the phrases above.
-local NEVER_USE = {
-    [12217] = true, -- Dragonbreath Chili
+-- Plain food says only this in its "Use:" text, with # for every number. Anything more
+-- means it also does something else (a buff, alcohol, ...), so it is never picked.
+local PLAIN = {
+    ["restores # health over # sec."] = true,
+    ["restores # mana over # sec."] = true,
+    ["restores # health and # mana over # sec."] = true,
+    ["restores #% health and #% mana over # sec."] = true,
+    ["restores #% of your health per second for # sec."] = true,
+    ["restores #% of your health and mana per second for # sec."] = true,
 }
+
+-- Plain food with an extra line that does not matter.
+local ALSO_PLAIN = {
+    [13724] = true, -- Enriched Manna Biscuit: "Tastes even better inside of Naxxramas"
+}
+
+local USE = (ITEM_SPELL_TRIGGER_ONUSE or "Use:"):lower()
+
+local function IsUseLine(text)
+    return text:lower():sub(1, #USE) == USE
+end
+
+-- "Use: Restores 294 health over 21 sec.  Must remain seated while eating." -> true
+local function IsPlain(text)
+    local t = text:lower():sub(#USE + 1)
+    t = t:gsub("%d[%d,]*%.?%d*", "#"):gsub("%s+", " ")
+    local restores = t:match("^ ?(.-) must remain seated while eating%. ?$")
+        or t:match("^ ?(.-) must remain seated while drinking%. ?$")
+    return restores ~= nil and PLAIN[restores] == true
+end
 
 -- The amount restored, read from a tooltip line. Percentages use the given maximums.
 -- "Restores 2585 health and 5302 mana over 30 sec." -> 2585, 5302
@@ -50,10 +72,6 @@ function ns.ParseAmounts(text, maxHealth, maxMana)
     return Amount("health", maxHealth), Amount("mana", maxMana)
 end
 
-local function SpellName(id)
-    return C_Spell.GetSpellName(id)
-end
-
 local function IsUnmetRequirement(line)
     local c = line.leftColor
     return c and c.r > 0.9 and c.g < 0.2 and c.b < 0.2
@@ -63,7 +81,7 @@ end
 -- eligible. The second value is true when the game has not loaded the item yet.
 local function Inspect(id)
     local _, _, _, _, _, classID, subClassID = C_Item.GetItemInfoInstant(id)
-    if classID ~= CONSUMABLE or subClassID ~= FOOD_AND_DRINK or NEVER_USE[id] then return nil end
+    if classID ~= CONSUMABLE or subClassID ~= FOOD_AND_DRINK then return nil end
 
     local name, _, _, _, minLevel = C_Item.GetItemInfo(id)
     local data = C_TooltipInfo.GetItemByID(id)
@@ -73,37 +91,24 @@ local function Inspect(id)
     end
     if (minLevel or 0) > UnitLevel("player") then return nil end
 
-    local wellFed = SpellName(WELL_FED_SPELL)
-    wellFed = wellFed and wellFed:lower()
     local item = { id = id, conjured = false }
+    local hasUseLine = false
     for _, line in ipairs(data.lines) do
         local text = line.leftText
         if text and text ~= "" then
-            local lower = text:lower()
-            for _, phrase in ipairs(BUFF_PHRASES) do
-                if lower:find(phrase, 1, true) then return nil end
-            end
-            if wellFed and lower:find(wellFed, 1, true) then return nil end
             if IsUnmetRequirement(line) then return nil end
             if text == ITEM_CONJURED then item.conjured = true end
-            local health, mana = ns.ParseAmounts(text, UnitHealthMax("player"), UnitPowerMax("player", 0))
-            item.food = item.food or health
-            item.drink = item.drink or mana
+            if IsUseLine(text) then
+                hasUseLine = true
+                if not IsPlain(text) and not ALSO_PLAIN[id] then return nil end
+                local health, mana = ns.ParseAmounts(text, UnitHealthMax("player"), UnitPowerMax("player", 0))
+                item.food = item.food or health
+                item.drink = item.drink or mana
+            end
         end
     end
-
-    if not item.food and not item.drink then
-        -- No readable amount: rank it last, and look again in case the text was still loading.
-        local spell = C_Item.GetItemSpell(id)
-        if spell and spell == SpellName(FOOD_SPELL) then
-            item.food = 0
-        elseif spell and spell == SpellName(DRINK_SPELL) then
-            item.drink = 0
-        else
-            return nil, spell == nil
-        end
-        return item, true
-    end
+    if not hasUseLine then return nil, true end -- the text can load after the item does
+    if not item.food and not item.drink then return nil end
     return item
 end
 
