@@ -1,11 +1,12 @@
--- Notices when another player buffs you or trades with you, and remembers who you buffed.
+-- Notices when another player buffs you or trades with you, and remembers what you
+-- already did for them.
 -- Only works out of combat.
 local _, ns = ...
 local Plain = ns.Plain
 
 local MIN_DURATION = 299 -- five minutes: skips heals over time, procs, auras and shouts
 local FRESH_TIME = 5 -- a buff cast longer ago than this is old news
-local REMEMBER_TIME = 120 -- how long you count as having just buffed someone
+local REMEMBER_TIME = 120 -- how long buffing, thanking or dismissing someone counts
 local TRADE_ICON = "Interface\\Icons\\INV_Misc_Coin_02"
 
 local watchingSince
@@ -87,21 +88,26 @@ local function CheckBuffs()
     end
 end
 
----------------------------------------------------------------- Who you buffed
+---------------------------------------------------------------- What you did for them
 
-local buffed = {} -- when you last buffed each player, by name
+-- When you last did each thing for each player, by name.
+local memory = { buffed = {}, thanked = {}, dismissed = {} }
 local sentTo = {} -- who each cast on its way is aimed at, by cast
 
-local function Remember(name)
-    local now = GetTime()
-    for other, time in pairs(buffed) do
-        if now - time >= REMEMBER_TIME then buffed[other] = nil end
+function ns.Remember(name, what)
+    local times, now = memory[what], GetTime()
+    for other, time in pairs(times) do
+        if now - time >= REMEMBER_TIME then times[other] = nil end
     end
-    buffed[name] = now
+    times[name] = now
 end
 
-function ns.BuffedRecently(name)
-    local time = buffed[name]
+function ns.Forget(name, what)
+    memory[what][name] = nil
+end
+
+function ns.DidRecently(name, what)
+    local time = memory[what][name]
     return time ~= nil and GetTime() - time < REMEMBER_TIME
 end
 
@@ -130,7 +136,7 @@ local function OnCastSucceeded(cast, spellID)
     local name = ns.OnCastSucceeded(C_Spell.GetSpellName(spellID)) or (cast and sentTo[cast])
     wipe(sentTo)
     if name then
-        Remember(name)
+        ns.Remember(name, "buffed")
         ns.RefreshToasts()
     end
 end
@@ -159,6 +165,8 @@ local function OnTradeCompleted()
     partner = nil
     if not info or not ns.db.trades then return end
     if not ns.db.group and IsGUIDInGroup(info.guid) then return end
+    ns.Forget(info.name, "thanked") -- a trade is something new to thank for
+    ns.Forget(info.name, "dismissed")
     ns.ShowToast(info)
 end
 

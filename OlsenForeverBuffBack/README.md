@@ -7,8 +7,9 @@ A small WoW Forever addon that shows who just buffed you, with one click to buff
 - A toast shows the player's name and their buff for 5 seconds. A thin bar shows the time left. It waits while your mouse is on it.
 - Left-click the toast to cast your buff on them. Low-level players get a rank that works on them. The toast then stays for another 5 seconds, so you can thank them too. Once you have done both, it closes.
 - The button on the right does `/thank` at them. Right-click dismisses the toast.
-- If you buffed them in the last 2 minutes, your buff's icon is greyed out with a green check. Clicking still works. Buffs you cast in combat don't count.
-- The same toast appears after a completed trade.
+- It remembers for 2 minutes whether you buffed, thanked or dismissed someone. If they buff you again, what you already did is greyed out with a green check, and still works. There is no toast if you did both, or dismissed them. Letting a toast time out is not dismissing.
+- Buffs you cast in combat and a `/thank` you type yourself are not noticed. A reload clears the memory.
+- The same toast appears after a completed trade, always with a fresh thank button.
 - Your old target is given back after each click.
 - Counts buffs from other players that last at least 5 minutes, refreshes included.
 - Works out of combat only. Buffs you get during a fight are not shown afterwards.

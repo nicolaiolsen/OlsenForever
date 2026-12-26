@@ -2,7 +2,7 @@
 
 Small addons for WoW Forever, with one shared settings window. This repo sits on the game's AddOns folder and ignores every other addon in it.
 
-- `OlsenForever`: the main addon. It holds the settings window (`/olsen` or the minimap icon), the controls and sounds the modules share, and the third-party libraries. The modules don't load without it.
+- `OlsenForever`: the main addon. It holds the settings window (`/of`, `/olsen` or the minimap icon), the controls and sounds the modules share, and the third-party libraries. The modules don't load without it.
 - [`OlsenForeverBuffBack`](OlsenForeverBuffBack/README.md): shows who buffed you, with one click to buff them back (`/fbb`)
 - [`OlsenForeverSnackBar`](OlsenForeverSnackBar/README.md): the best food and drink in your bags as two buttons (`/snackbar`)
 - [`OlsenForeverWorldBuffs`](OlsenForeverWorldBuffs/README.md): sound and toast for world buffs and Well Fed (`/fwb`)

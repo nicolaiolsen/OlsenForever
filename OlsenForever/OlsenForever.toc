@@ -1,9 +1,9 @@
 ## Interface: 16001, 16002
 ## Title: Olsen Forever
-## Notes: The settings window and minimap icon for the Olsen Forever addons. /olsen or the minimap icon to open.
+## Notes: The settings window and minimap icon for the Olsen Forever addons. /of or the minimap icon to open.
 ## Author: Olsen Forever
 ## Category: Olsen Forever
-## Version: 1.0.0
+## Version: 1.0.1
 ## IconTexture: Interface\Icons\INV_Misc_Gear_01
 ## SavedVariables: OlsenForeverDB
 ## OptionalDeps: LibSharedMedia-3.0, SharedMedia, EllesmereUI

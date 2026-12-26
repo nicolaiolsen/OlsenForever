@@ -6,7 +6,7 @@ local SECONDS = { 3, 5, 8, 10, 15 }
 
 ---------------------------------------------------------------- Test
 
--- A toast from yourself. Its buttons really work, on you.
+-- A fresh toast from yourself. Its buttons really work, on you.
 local function Test()
     if InCombatLockdown() then
         print("Buff Back: toasts only work out of combat.")
@@ -16,9 +16,11 @@ local function Test()
     local ranks = ns.ReturnBuff()
     local id = ranks and ranks[1] or 1243 -- Power Word: Fortitude
     local _, class = UnitClass("player")
+    local name = ns.UnitFullName("player")
+    for _, what in ipairs({ "buffed", "thanked", "dismissed" }) do ns.Forget(name, what) end
     ns.ShowToast({
         guid = UnitGUID("player"),
-        name = ns.UnitFullName("player"),
+        name = name,
         class = class,
         level = UnitLevel("player"),
         buff = C_Spell.GetSpellName(id) or "Test buff",

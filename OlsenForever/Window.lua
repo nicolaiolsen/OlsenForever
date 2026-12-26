@@ -190,7 +190,8 @@ function OlsenForever.Toggle(addon)
     window:Show()
 end
 
-SLASH_OLSENFOREVER1 = "/olsen"
+SLASH_OLSENFOREVER1 = "/of"
+SLASH_OLSENFOREVER2 = "/olsen"
 SlashCmdList.OLSENFOREVER = function() OlsenForever.Toggle() end
 
 ---------------------------------------------------------------- Minimap icon

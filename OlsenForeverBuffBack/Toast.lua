@@ -92,9 +92,14 @@ function ns.HideToasts()
     for _, toast in ipairs(toasts) do HideToast(toast) end
 end
 
--- Buffed back and thanked: nothing left to do, so fade out, even under the mouse.
+-- Buffed and thanked: nothing left to do for them.
+local function IsDone(name)
+    return ns.DidRecently(name, "buffed") and ns.DidRecently(name, "thanked")
+end
+
+-- Fades out once done, even under the mouse.
 local function CloseIfDone(toast)
-    if toast.closing or not (toast.buffed and toast.thanked) then return end
+    if toast.closing or not toast:IsShown() or not IsDone(toast.name) then return end
     toast.closing = true
     toast.fade:Play()
 end
@@ -200,7 +205,12 @@ local function CreateButton(toast, getAction, tooltip)
         self:SetAttribute("*macrotext1", action and ns.TargetMacro(toast.name, toast.guid, action) or "")
     end)
     button:SetScript("PostClick", function(_, mouse)
-        if mouse == "RightButton" then HideToast(toast) else CloseIfDone(toast) end
+        if mouse == "RightButton" then
+            ns.Remember(toast.name, "dismissed")
+            HideToast(toast)
+        else
+            CloseIfDone(toast)
+        end
     end)
     button:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_TOP")
@@ -222,22 +232,39 @@ end
 local function CastTooltip(toast)
     local ranks = ns.ReturnBuff()
     if not ranks then return "No buff to give back" end
-    if ns.BuffedRecently(toast.name) then
+    if ns.DidRecently(toast.name, "buffed") then
         return "You just buffed " .. toast.name .. ". Click to cast " .. C_Spell.GetSpellName(ranks[1]) .. " anyway"
     end
     return "Cast " .. C_Spell.GetSpellName(ranks[1]) .. " on " .. toast.name
 end
 
+-- Greyed out with a check if you thanked them recently.
+local function PaintThank(toast)
+    local done = ns.DidRecently(toast.name, "thanked")
+    toast.thankIcon:SetDesaturated(done)
+    toast.thankIcon:SetAlpha(done and 0.4 or 1)
+    toast.thankCheck:SetShown(done)
+end
+
 local function ThankAction(toast)
-    if toast.thanked then return nil end
-    toast.thanked = true
-    toast.thankIcon:SetDesaturated(true)
-    toast.thankIcon:SetAlpha(0.4)
+    ns.Remember(toast.name, "thanked")
+    PaintThank(toast)
     return "/thank"
 end
 
 local function ThankTooltip(toast)
-    return (toast.thanked and "Thanked " or "Thank ") .. toast.name
+    if ns.DidRecently(toast.name, "thanked") then
+        return "You just thanked " .. toast.name .. ". Click to thank them again"
+    end
+    return "Thank " .. toast.name
+end
+
+local function CreateCheck(button, icon)
+    local check = button:CreateTexture(nil, "OVERLAY")
+    check:SetSize(18, 18)
+    check:SetPoint("CENTER", icon.back)
+    check:SetTexture("Interface\\RaidFrame\\ReadyCheck-Ready")
+    return check
 end
 
 local function AddAnimations(toast)
@@ -310,16 +337,14 @@ local function CreateToast(slot)
     toast.thankIcon = CreateIcon(toast.thank, ACTION_ICON)
     toast.thankIcon.back:SetPoint("CENTER", 0, lift)
     toast.thankIcon:SetTexture(THANK_ICON)
+    toast.thankCheck = CreateCheck(toast.thank, toast.thankIcon)
 
     toast.cast = CreateButton(toast, CastAction, CastTooltip)
     toast.cast:SetPoint("TOPLEFT")
     toast.cast:SetPoint("BOTTOMRIGHT", toast.thank, "BOTTOMLEFT")
     toast.castIcon = CreateIcon(toast.cast, ACTION_ICON)
     toast.castIcon.back:SetPoint("RIGHT", 0, lift)
-    toast.check = toast.cast:CreateTexture(nil, "OVERLAY")
-    toast.check:SetSize(18, 18)
-    toast.check:SetPoint("CENTER", toast.castIcon.back)
-    toast.check:SetTexture("Interface\\RaidFrame\\ReadyCheck-Ready")
+    toast.check = CreateCheck(toast.cast, toast.castIcon)
 
     -- Two lines of text beside the icon, moved up a little to make room for the timer.
     local textWidth = WIDTH - 2 * HEIGHT - ACTION_ICON - 2 * TEXT_GAP
@@ -355,7 +380,7 @@ end
 -- Your buff's icon, greyed out with a check if you buffed them recently.
 local function PaintReturnBuff(toast)
     local ranks = ns.ReturnBuff()
-    local done = ranks ~= nil and ns.BuffedRecently(toast.name)
+    local done = ranks ~= nil and ns.DidRecently(toast.name, "buffed")
     toast.castIcon:SetDesaturated(done)
     toast.castIcon:SetAlpha(done and 0.4 or 1)
     toast.check:SetShown(done)
@@ -364,14 +389,19 @@ local function PaintReturnBuff(toast)
     if ranks then toast.castIcon:SetTexture(C_Spell.GetSpellTexture(ranks[1])) end
 end
 
+-- After you buffed someone, or chose another buff to give back.
 function ns.RefreshToasts()
     if InCombatLockdown() then return end
-    for _, toast in ipairs(toasts) do PaintReturnBuff(toast) end
+    for _, toast in ipairs(toasts) do
+        PaintReturnBuff(toast)
+        CloseIfDone(toast)
+    end
 end
 
 -- info: guid, name, class, level, buff (the second line), icon. Class and level may be missing.
 function ns.ShowToast(info)
     if InCombatLockdown() or ns.IsMoving() then return end
+    if IsDone(info.name) or ns.DidRecently(info.name, "dismissed") then return end
 
     -- Another buff from someone already on screen joins their toast.
     for _, toast in ipairs(toasts) do
@@ -382,6 +412,7 @@ function ns.ShowToast(info)
             end
             toast.fade:Stop()
             toast.left = ns.db.seconds
+            PaintThank(toast) -- a trade makes it fresh again
             return
         end
     end
@@ -392,7 +423,7 @@ function ns.ShowToast(info)
     toast.guid, toast.name, toast.level = info.guid, info.name, info.level
     toast.buffs = { [info.buff] = true }
     toast.left, toast.shownAt = ns.db.seconds, GetTime()
-    toast.thanked, toast.buffed, toast.closing, toast.castName = false, false, false, nil
+    toast.closing, toast.castName = false, nil
 
     local color = info.class and RAID_CLASS_COLORS[info.class]
     local r, g, b = 1, 1, 1
@@ -404,25 +435,23 @@ function ns.ShowToast(info)
     toast.nameText:SetText(info.name)
     toast.buffText:SetText(info.buff)
     toast.icon:SetTexture(info.icon)
-    toast.thankIcon:SetDesaturated(false)
-    toast.thankIcon:SetAlpha(1)
     PaintReturnBuff(toast)
+    PaintThank(toast)
 
     toast:Show()
     toast.intro:Play()
     if ns.db.playSound then OlsenForever.PlaySound(ns.db.sound, "Map Ping") end
 end
 
--- Your cast went through. Unless you already thanked them, the toast stays with its time
--- restarted, so you still can. Returns whose toast it was.
+-- Your cast went through. The toast's time restarts, so you can still thank them. Returns
+-- whose toast it was.
 function ns.OnCastSucceeded(spellName)
     for _, toast in ipairs(toasts) do
         if toast:IsShown() and toast.castName == spellName
             and GetTime() - toast.castTime < CAST_WAIT then
-            toast.castName, toast.buffed = nil, true
+            toast.castName = nil
             toast.fade:Stop()
             toast.left = ns.db.seconds
-            CloseIfDone(toast)
             return toast.name
         end
     end
