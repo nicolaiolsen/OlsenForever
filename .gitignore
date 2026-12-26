@@ -1,0 +1,5 @@
+# Track only the Olsen Forever addons; everything else in AddOns is ignored.
+/*
+!/.gitignore
+!/README.md
+!/OlsenForever*/
