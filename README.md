@@ -1,10 +1,10 @@
 # ForeverWorldBuffs
 
-A small WoW Forever addon that plays a sound and shows a toast when you gain or refresh a world buff in a capital city.
+A small WoW Forever addon that plays a sound and shows a toast when you gain or refresh a world buff in a capital city, or Well Fed anywhere.
 
-- Tracks Rallying Cry of the Dragonslayer and Warchief's Blessing.
+- Tracks Rallying Cry of the Dragonslayer, Warchief's Blessing and Well Fed (from any food that gives it).
 - Each buff has its own sound and toast settings, with a test button.
-- Buffs you already have when you enter a city don't trigger an alert.
+- Buffs you already have when you log in or enter a city don't trigger an alert.
 - Sounds shared by other addons through LibSharedMedia (BigWigs, for example) can be picked too.
 
 Click the minimap button or type `/fwb` (or `/ony`) for the settings, including moving the toast.

@@ -1,8 +1,14 @@
--- Sound and toast when a world buff is gained or refreshed in a capital city.
+-- Sound and toast when a world buff is gained or refreshed in a capital city,
+-- and when Well Fed is gained or refreshed anywhere.
+
+-- Every food's Well Fed is a spell of its own, but they share the name. This ID is only
+-- used for that name and the icon.
+local WELL_FED = { id = 19705, name = "Well Fed", toast = "WELL FED", color = { 0.3, 1, 0.3 }, sound = "Weapon Oil" }
 
 local BUFFS = {
     { id = 22888, name = "Rallying Cry of the Dragonslayer", toast = "RALLYING CRY", color = { 1, 0.6, 0.1 }, sound = "BigWigs: Flag Taken (PvP)" },
     { id = 16609, name = "Warchief's Blessing", toast = "WARCHIEF'S BLESSING", color = { 1, 0.25, 0.2 }, sound = "Raid Warning" },
+    WELL_FED,
 }
 
 local CITIES = {
@@ -19,9 +25,11 @@ local BUILTIN_SOUNDS = {
     { "Ready Check", SOUNDKIT.READY_CHECK },
     { "Alarm Clock", SOUNDKIT.ALARM_CLOCK_WARNING_3 },
     { "Whisper", SOUNDKIT.TELL_MESSAGE },
+    { "Weapon Oil", 3084 }, -- the game's own sound for applying a wizard or mana oil
 }
 
 local SETTLE_TIME = 3 -- silent seconds after entering a city, while buffs load in
+local FRESH_TIME = 5 -- Well Fed older than this was already there, so it stays silent
 local TOAST_HOLD, TOAST_FADE = 2, 1
 local TOAST_HEIGHT, TOAST_SPACING = 24, 4
 
@@ -53,7 +61,7 @@ end
 
 ---------------------------------------------------------------- Toast
 
-local anchor -- holds both toasts; this is what gets dragged
+local anchor -- holds all toasts; this is what gets dragged
 local toasts = {}
 local moving = false
 
@@ -76,7 +84,7 @@ end
 
 local function CreateAnchor()
     anchor = CreateFrame("Frame", nil, UIParent)
-    anchor:SetSize(300, 2 * TOAST_HEIGHT + TOAST_SPACING)
+    anchor:SetSize(300, #BUFFS * (TOAST_HEIGHT + TOAST_SPACING) - TOAST_SPACING)
     anchor:SetFrameStrata("HIGH")
     anchor:SetMovable(true)
     anchor:SetClampedToScreen(true)
@@ -172,7 +180,10 @@ local settled = false
 
 local function CheckBuffs()
     for _, buff in ipairs(BUFFS) do
-        local ok, aura = pcall(C_UnitAuras.GetPlayerAuraBySpellID, buff.id)
+        local ok, aura
+        if buff ~= WELL_FED then -- has its own check, below
+            ok, aura = pcall(C_UnitAuras.GetPlayerAuraBySpellID, buff.id)
+        end
         if ok and not isSecret(aura) and aura then
             local expiry = aura.expirationTime
             if not isSecret(expiry) and expiry and expiry > (lastExpiry[buff.id] or 0) + 2 then
@@ -228,6 +239,30 @@ local function UpdateListening()
         settled = true
     end)
 end
+
+---------------------------------------------------------------- Well Fed
+
+-- Gaining it, refreshing it and switching food all give it a new start time.
+local lastFed = -math.huge
+
+local function CheckWellFed()
+    if InCombatLockdown() then return end -- nobody eats in combat
+    local name = C_Spell.GetSpellName(WELL_FED.id) -- in the game's language
+    if not name then return end
+    local ok, aura = pcall(C_UnitAuras.GetAuraDataBySpellName, "player", name, "HELPFUL")
+    if not ok or isSecret(aura) or not aura then return end
+    local expiry, duration = aura.expirationTime, aura.duration
+    if isSecret(expiry) or isSecret(duration) or not expiry or not duration then return end
+
+    local start = expiry - duration
+    if start > lastFed + 2 then
+        lastFed = start
+        if GetTime() - start < FRESH_TIME then Alert(WELL_FED) end
+    end
+end
+
+local foodEvents = CreateFrame("Frame") -- registered at login, works everywhere
+foodEvents:SetScript("OnEvent", CheckWellFed)
 
 ---------------------------------------------------------------- Menu
 
@@ -302,7 +337,7 @@ end
 local function CreateWindow()
     window = CreateFrame("Frame", "ForeverWorldBuffsWindow", UIParent, "BasicFrameTemplateWithInset")
     window:Hide()
-    window:SetSize(345, 254)
+    window:SetSize(345, 78 + #BUFFS * 88)
     window:SetPoint("CENTER", 0, -80)
     window:SetFrameStrata("DIALOG")
     window:SetMovable(true)
@@ -317,8 +352,9 @@ local function CreateWindow()
     title:SetPoint("TOP", 0, -5)
     title:SetText("ForeverWorldBuffs")
 
-    CreateSection(BUFFS[1], -38)
-    CreateSection(BUFFS[2], -126)
+    for i, buff in ipairs(BUFFS) do
+        CreateSection(buff, -38 - (i - 1) * 88)
+    end
 
     local move = CreateButton("Move toast", 120)
     move:SetPoint("BOTTOM", 0, 14)
@@ -377,6 +413,7 @@ zoneEvents:SetScript("OnEvent", function(self, event)
     if event == "PLAYER_LOGIN" then
         LoadSettings()
         CreateMinimapIcon()
+        foodEvents:RegisterUnitEvent("UNIT_AURA", "player")
         self:RegisterEvent("PLAYER_ENTERING_WORLD")
         self:RegisterEvent("ZONE_CHANGED_NEW_AREA")
         self:RegisterEvent("PLAYER_UPDATE_RESTING")
