@@ -2,6 +2,7 @@
 ## Title: Forever Snack Bar
 ## Notes: Two buttons: the best food and the best drink in your bags. Never picks buff food.
 ## Author: Olsen Forever
+## Category: Olsen Forever
 ## Version: 1.1.0
 ## SavedVariables: ForeverSnackBarDB
 ## IconTexture: Interface\Icons\INV_Misc_Food_15
