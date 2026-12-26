@@ -1,9 +1,9 @@
 ## Interface: 16001, 16002
 ## Title: ForeverBuffBack
-## Notes: Shows who buffed you, with one click to buff them back and one to thank them. Out of combat only. /fbb or the minimap icon for options.
+## Notes: Shows who buffed you or traded with you, with one click to buff them back and one to thank them. Out of combat only. /fbb or the minimap icon for options.
 ## Author: Olsen Forever
 ## Category: Olsen Forever
-## Version: 1.0.0
+## Version: 1.1.0
 ## IconTexture: Interface\Icons\Spell_Holy_WordFortitude
 ## SavedVariables: ForeverBuffBackDB
 ## SavedVariablesPerCharacter: ForeverBuffBackCharDB

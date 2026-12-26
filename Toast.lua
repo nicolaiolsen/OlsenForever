@@ -4,7 +4,9 @@ local _, ns = ...
 
 local MAX_TOASTS = 3
 local WIDTH, HEIGHT, SPACING = 300, 36, 3
-local BAR, ICON = 3, 28
+local ACTION_ICON, TEXT_GAP = 26, 6
+local TIMER = 2 -- height in screen pixels
+local FILL = { 8 / 255, 8 / 255, 10 / 255 }
 local SLIDE, FADE_IN, FADE_OUT = 24, 0.25, 0.6
 local THANK_ICON = 134411 -- INV_Misc_Ribbon_01
 local CAST_WAIT = 3 -- seconds after a click in which our cast counts as the answer
@@ -90,6 +92,21 @@ function ns.HideToasts()
     for _, toast in ipairs(toasts) do HideToast(toast) end
 end
 
+-- Buffed back and thanked: nothing left to do, so fade out, even under the mouse.
+local function CloseIfDone(toast)
+    if toast.closing or not (toast.buffed and toast.thanked) then return end
+    toast.closing = true
+    toast.fade:Play()
+end
+
+-- The line along the bottom shrinks as the time runs out.
+local function PaintTimer(toast)
+    local share = math.min(toast.left / ns.db.seconds, 1)
+    local shown = ns.db.timerBar and share > 0
+    toast.timer:SetShown(shown)
+    if shown then toast.timer:SetWidth(toast.timerWidth * share) end
+end
+
 -- Counts down, and waits while the mouse is on the toast.
 local function OnUpdate(toast, elapsed)
     if toast.closing then return end
@@ -102,6 +119,37 @@ local function OnUpdate(toast, elapsed)
         toast.left = toast.left - elapsed
         if toast.left <= 0 then toast.fade:Play() end
     end
+    PaintTimer(toast)
+end
+
+-- One screen pixel, so thin lines stay sharp.
+local function Pixel()
+    local _, height = GetPhysicalScreenSize()
+    if not height or height <= 0 then height = 1080 end
+    return 768 / height / UIParent:GetEffectiveScale()
+end
+
+-- Four lines just inside a texture's edges.
+local function AddBorder(parent, region, px, layer, r, g, b)
+    local lines = {}
+    for i, points in ipairs({
+        { "TOPLEFT", "TOPRIGHT" }, { "BOTTOMLEFT", "BOTTOMRIGHT" },
+        { "TOPLEFT", "BOTTOMLEFT" }, { "TOPRIGHT", "BOTTOMRIGHT" },
+    }) do
+        local line = parent:CreateTexture(nil, layer)
+        line:SetPoint(points[1], region)
+        line:SetPoint(points[2], region)
+        if i <= 2 then line:SetHeight(px) else line:SetWidth(px) end
+        line:SetColorTexture(r, g, b, 1)
+        lines[i] = line
+    end
+    return lines
+end
+
+-- AES's own bar texture, or a plain one without AES.
+local function BarTexture()
+    local lsm = LibStub("LibSharedMedia-3.0", true)
+    return lsm and lsm:Fetch("statusbar", "Atrocity", true) or "Interface\\Buttons\\WHITE8X8"
 end
 
 local function CreateIcon(parent, size)
@@ -152,7 +200,7 @@ local function CreateButton(toast, getAction, tooltip)
         self:SetAttribute("*macrotext1", action and ns.TargetMacro(toast.name, toast.guid, action) or "")
     end)
     button:SetScript("PostClick", function(_, mouse)
-        if mouse == "RightButton" then HideToast(toast) end
+        if mouse == "RightButton" then HideToast(toast) else CloseIfDone(toast) end
     end)
     button:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_TOP")
@@ -174,6 +222,9 @@ end
 local function CastTooltip(toast)
     local ranks = ns.ReturnBuff()
     if not ranks then return "No buff to give back" end
+    if ns.BuffedRecently(toast.name) then
+        return "You just buffed " .. toast.name .. ". Click to cast " .. C_Spell.GetSpellName(ranks[1]) .. " anyway"
+    end
     return "Cast " .. C_Spell.GetSpellName(ranks[1]) .. " on " .. toast.name
 end
 
@@ -223,39 +274,61 @@ local function CreateToast(slot)
     -- Each toast keeps its place, so none moves away under the mouse.
     toast:SetPoint("TOPLEFT", 0, -(slot - 1) * (HEIGHT + SPACING))
 
-    local background = toast:CreateTexture(nil, "BACKGROUND")
-    background:SetAllPoints()
-    background:SetColorTexture(1, 1, 1, 1)
-    background:SetGradient("HORIZONTAL", CreateColor(0.05, 0.05, 0.05, 0.75), CreateColor(0.05, 0.05, 0.05, 0.1))
+    -- Like AES's loot roll bars: the icon in a box of its own, then a dark box with the
+    -- timer along its bottom, both with a thin black border.
+    local px = Pixel()
+    local lift = TIMER * px / 2
 
-    toast.bar = toast:CreateTexture(nil, "ARTWORK")
-    toast.bar:SetPoint("TOPLEFT")
-    toast.bar:SetPoint("BOTTOMLEFT")
-    toast.bar:SetWidth(BAR)
+    local plate = toast:CreateTexture(nil, "BACKGROUND")
+    plate:SetPoint("TOPLEFT")
+    plate:SetSize(HEIGHT, HEIGHT)
+    plate:SetColorTexture(FILL[1], FILL[2], FILL[3], 1)
+    AddBorder(toast, plate, px, "BORDER", 0, 0, 0)
 
-    toast.icon = CreateIcon(toast, ICON)
-    toast.icon.back:SetPoint("LEFT", BAR + 5, 0)
+    local body = toast:CreateTexture(nil, "BACKGROUND")
+    body:SetPoint("TOPLEFT", HEIGHT - px, 0)
+    body:SetPoint("BOTTOMRIGHT")
+    body:SetColorTexture(FILL[1], FILL[2], FILL[3], 0.8)
+    AddBorder(toast, body, px, "BORDER", 0, 0, 0)
+
+    toast.icon = toast:CreateTexture(nil, "ARTWORK")
+    toast.icon:SetPoint("TOPLEFT", plate, px, -px)
+    toast.icon:SetPoint("BOTTOMRIGHT", plate, -px, px)
+    toast.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    toast.iconBorder = AddBorder(toast, toast.icon, px, "OVERLAY", 1, 1, 1) -- class colour
+
+    toast.timer = toast:CreateTexture(nil, "ARTWORK")
+    toast.timer:SetPoint("BOTTOMLEFT", HEIGHT, px)
+    toast.timer:SetHeight(TIMER * px)
+    toast.timer:SetTexture(BarTexture())
+    toast.timerWidth = WIDTH - HEIGHT - px
 
     toast.thank = CreateButton(toast, ThankAction, ThankTooltip)
     toast.thank:SetPoint("TOPRIGHT")
     toast.thank:SetPoint("BOTTOMRIGHT")
     toast.thank:SetWidth(HEIGHT)
-    toast.thankIcon = CreateIcon(toast.thank, ICON)
-    toast.thankIcon.back:SetPoint("CENTER")
+    toast.thankIcon = CreateIcon(toast.thank, ACTION_ICON)
+    toast.thankIcon.back:SetPoint("CENTER", 0, lift)
     toast.thankIcon:SetTexture(THANK_ICON)
 
     toast.cast = CreateButton(toast, CastAction, CastTooltip)
     toast.cast:SetPoint("TOPLEFT")
     toast.cast:SetPoint("BOTTOMRIGHT", toast.thank, "BOTTOMLEFT")
-    toast.castIcon = CreateIcon(toast.cast, ICON)
-    toast.castIcon.back:SetPoint("RIGHT", -4, 0)
+    toast.castIcon = CreateIcon(toast.cast, ACTION_ICON)
+    toast.castIcon.back:SetPoint("RIGHT", 0, lift)
+    toast.check = toast.cast:CreateTexture(nil, "OVERLAY")
+    toast.check:SetSize(18, 18)
+    toast.check:SetPoint("CENTER", toast.castIcon.back)
+    toast.check:SetTexture("Interface\\RaidFrame\\ReadyCheck-Ready")
 
+    -- Two lines of text beside the icon, moved up a little to make room for the timer.
+    local textWidth = WIDTH - 2 * HEIGHT - ACTION_ICON - 2 * TEXT_GAP
     toast.nameText = CreateText(toast, 13)
-    toast.nameText:SetPoint("BOTTOMLEFT", toast.icon.back, "RIGHT", 6, 1)
-    toast.nameText:SetPoint("RIGHT", toast.castIcon.back, "LEFT", -6, 0)
+    toast.nameText:SetPoint("BOTTOMLEFT", plate, "RIGHT", TEXT_GAP, lift + 1)
+    toast.nameText:SetWidth(textWidth)
     toast.buffText = CreateText(toast, 11)
-    toast.buffText:SetPoint("TOPLEFT", toast.icon.back, "RIGHT", 6, -1)
-    toast.buffText:SetPoint("RIGHT", toast.castIcon.back, "LEFT", -6, 0)
+    toast.buffText:SetPoint("TOPLEFT", plate, "RIGHT", TEXT_GAP, lift - 1)
+    toast.buffText:SetWidth(textWidth)
     toast.buffText:SetTextColor(0.7, 0.7, 0.7)
 
     AddAnimations(toast)
@@ -279,8 +352,13 @@ local function PickToast()
     return oldest
 end
 
+-- Your buff's icon, greyed out with a check if you buffed them recently.
 local function PaintReturnBuff(toast)
     local ranks = ns.ReturnBuff()
+    local done = ranks ~= nil and ns.BuffedRecently(toast.name)
+    toast.castIcon:SetDesaturated(done)
+    toast.castIcon:SetAlpha(done and 0.4 or 1)
+    toast.check:SetShown(done)
     toast.castIcon:SetShown(ranks ~= nil)
     toast.castIcon.back:SetShown(ranks ~= nil)
     if ranks then toast.castIcon:SetTexture(C_Spell.GetSpellTexture(ranks[1])) end
@@ -291,7 +369,7 @@ function ns.RefreshToasts()
     for _, toast in ipairs(toasts) do PaintReturnBuff(toast) end
 end
 
--- info: guid, name, class, level, buff, icon. Class and level may be missing.
+-- info: guid, name, class, level, buff (the second line), icon. Class and level may be missing.
 function ns.ShowToast(info)
     if InCombatLockdown() or ns.IsMoving() then return end
 
@@ -314,12 +392,14 @@ function ns.ShowToast(info)
     toast.guid, toast.name, toast.level = info.guid, info.name, info.level
     toast.buffs = { [info.buff] = true }
     toast.left, toast.shownAt = ns.db.seconds, GetTime()
-    toast.closing, toast.thanked, toast.castName = false, false, nil
+    toast.thanked, toast.buffed, toast.closing, toast.castName = false, false, false, nil
 
     local color = info.class and RAID_CLASS_COLORS[info.class]
     local r, g, b = 1, 1, 1
     if color then r, g, b = color.r, color.g, color.b end
-    toast.bar:SetColorTexture(r, g, b, 1)
+    for _, line in ipairs(toast.iconBorder) do line:SetColorTexture(r, g, b, 1) end
+    toast.timer:SetVertexColor(r, g, b, 0.9)
+    PaintTimer(toast)
     toast.nameText:SetTextColor(r, g, b)
     toast.nameText:SetText(info.name)
     toast.buffText:SetText(info.buff)
@@ -333,14 +413,17 @@ function ns.ShowToast(info)
     if ns.db.playSound then ns.PlayByName(ns.db.sound) end
 end
 
--- Your cast went through: the toast has done its job.
+-- Your cast went through. Unless you already thanked them, the toast stays with its time
+-- restarted, so you still can. Returns whose toast it was.
 function ns.OnCastSucceeded(spellName)
     for _, toast in ipairs(toasts) do
-        if toast:IsShown() and not toast.closing and toast.castName == spellName
+        if toast:IsShown() and toast.castName == spellName
             and GetTime() - toast.castTime < CAST_WAIT then
-            toast.closing = true
-            toast.fade:Play()
-            return
+            toast.castName, toast.buffed = nil, true
+            toast.fade:Stop()
+            toast.left = ns.db.seconds
+            CloseIfDone(toast)
+            return toast.name
         end
     end
 end

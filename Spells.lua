@@ -63,6 +63,16 @@ function ns.KnownBuffs()
     return known
 end
 
+-- Whether a spell is any rank of a buff this character's menu can offer.
+function ns.IsReturnBuff(spellID)
+    for _, ranks in ipairs(ns.KnownBuffs()) do
+        for _, id in ipairs(ranks) do
+            if id == spellID then return true end
+        end
+    end
+    return false
+end
+
 -- The chosen buff, or nil for none. A choice is saved as the ID of its first rank,
 -- false means "none", and nil means nothing was chosen yet.
 function ns.ReturnBuff()

@@ -1,7 +1,7 @@
 -- The menu, the minimap icon, sounds and startup.
 local _, ns = ...
 
-local DEFAULTS = { x = 200, y = -40, seconds = 5, playSound = true, sound = "Map Ping", group = true }
+local DEFAULTS = { x = 200, y = -40, seconds = 5, playSound = true, sound = "Map Ping", group = true, trades = true, timerBar = true }
 local SECONDS = { 3, 5, 8, 10, 15 }
 local ICON = "Interface\\Icons\\Spell_Holy_WordFortitude"
 
@@ -146,7 +146,7 @@ end
 local function CreateWindow()
     window = CreateFrame("Frame", "ForeverBuffBackWindow", UIParent, "BasicFrameTemplateWithInset")
     window:Hide()
-    window:SetSize(345, 220)
+    window:SetSize(345, 284)
     window:SetPoint("CENTER", 0, -120)
     window:SetFrameStrata("DIALOG")
     window:SetMovable(true)
@@ -168,6 +168,8 @@ local function CreateWindow()
     CreateCheck("Play sound", "playSound", -100)
     CreateDropdown(-100, SoundMenu)
     CreateCheck("Also show party and raid members", "group", -132)
+    CreateCheck("Show after trades", "trades", -164)
+    CreateCheck("Show timer bar", "timerBar", -196)
 
     local test = CreateMenuButton("Test")
     test:SetPoint("BOTTOMRIGHT", window, "BOTTOM", -4, 16)
