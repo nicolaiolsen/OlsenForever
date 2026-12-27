@@ -128,6 +128,61 @@ function ns.CreateSwitch(parent, get, onClick)
     return pill
 end
 
+-- A button with two lines: what it does on top, the price below.
+local PriceButton = {}
+
+function PriceButton:Fill(label, price, usable, high)
+    self.label:SetText(label)
+    self.price:SetText(price)
+    local color = high and { 1, 0.8, 0.35 } or ns.TEXT
+    self.price:SetTextColor(color[1], color[2], color[3])
+    self:SetEnabled(usable == true)
+    self.label:SetAlpha(usable and 1 or 0.5)
+    self.price:SetAlpha(usable and 1 or 0.5)
+end
+
+function ns.CreatePriceButton(parent, width, height, onClick)
+    local button = Mixin(ns.CreateButton(parent, width, "", onClick), PriceButton)
+    button:SetHeight(height)
+    button.label:ClearAllPoints()
+    button.label:SetPoint("CENTER", 0, 7)
+    button.price = ns.Text(button, 11, ns.TEXT)
+    button.price:SetPoint("CENTER", 0, -7)
+    return button
+end
+
+-- A list that scrolls with the mouse wheel, `step` at a time. Put its lines on list.sheet, set
+-- list.content to their height and call list:Scroll(list.offset).
+local Scroller = {}
+
+function Scroller:Scroll(offset)
+    local room = math.max(self.content - self:GetHeight(), 0)
+    self.offset = math.min(math.max(offset, 0), room)
+    self:SetVerticalScroll(self.offset)
+    self.thumb:SetShown(room > 0)
+    if room > 0 then
+        local height = self:GetHeight()
+        local size = math.max(height * height / self.content, 20)
+        self.thumb:SetHeight(size)
+        self.thumb:ClearAllPoints()
+        self.thumb:SetPoint("TOPLEFT", self, "TOPRIGHT", 4, -(height - size) * self.offset / room)
+    end
+end
+
+function ns.CreateScroller(parent, step)
+    local list = Mixin(CreateFrame("ScrollFrame", nil, parent), Scroller)
+    list.offset, list.content = 0, 0
+    list.sheet = CreateFrame("Frame", nil, list)
+    list.sheet:SetSize(1, 1)
+    list:SetScrollChild(list.sheet)
+    list.thumb = parent:CreateTexture(nil, "ARTWORK")
+    list.thumb:SetWidth(3)
+    list.thumb:SetColorTexture(ns.ACCENT[1], ns.ACCENT[2], ns.ACCENT[3], 0.7)
+    list:EnableMouseWheel(true)
+    list:SetScript("OnMouseWheel", function(self, delta) self:Scroll(self.offset - delta * step) end)
+    return list
+end
+
 local COIN = "%d|TInterface\\MoneyFrame\\UI-%sIcon:11:11:1:0|t"
 
 -- "3g 20s 5c", with the game's coins for the letters.

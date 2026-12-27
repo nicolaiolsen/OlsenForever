@@ -70,15 +70,6 @@ local function OpenRanks(row, name)
     end)
 end
 
--- Adds a second line to a button: what it does on top, the price below.
-local function AddPrice(button)
-    button:SetHeight(ROW - 8)
-    button.label:ClearAllPoints()
-    button.label:SetPoint("CENTER", 0, 7)
-    button.price = UI.Text(button, 11, UI.TEXT)
-    button.price:SetPoint("CENTER", 0, -7)
-end
-
 local function CreateRow(parent)
     local row = CreateFrame("Frame", nil, parent)
     row:SetHeight(ROW)
@@ -92,17 +83,15 @@ local function CreateRow(parent)
     row.icon:SetPoint("LEFT")
     row.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
 
-    row.one = UI.CreateButton(row, BUY, "Buy 1", function()
+    row.one = UI.CreatePriceButton(row, BUY, ROW - 8, function()
         Auction.Press(client, KEY, row.item, true)
         ns.Refresh()
     end)
-    AddPrice(row.one)
     row.one:SetPoint("RIGHT")
-    row.buy = UI.CreateButton(row, BUY, "", function()
+    row.buy = UI.CreatePriceButton(row, BUY, ROW - 8, function()
         Auction.Press(client, KEY, row.item)
         ns.Refresh()
     end)
-    AddPrice(row.buy)
     row.buy:SetPoint("RIGHT", -BUY - 4, 0)
     row.plus = Stepper(row, "+", 1) -- these two take the place of "Buy 1" while you change amounts
     row.plus:SetPoint("RIGHT", -4, 0)
@@ -135,15 +124,6 @@ local function CreateRow(parent)
     return row
 end
 
-local function FillButton(button, label, price, usable, high)
-    button.label:SetText(label)
-    button.price:SetText(price)
-    Paint(button.price, high and WARN or UI.TEXT)
-    button:SetEnabled(usable == true)
-    button.label:SetAlpha(usable and 1 or 0.5)
-    button.price:SetAlpha(usable and 1 or 0.5)
-end
-
 -- The button for the missing amount, with what all of it costs.
 local function FillBuy(row, entry)
     local text, usable, high, amount, total = Auction.ItemState(client, entry.item)
@@ -151,7 +131,7 @@ local function FillBuy(row, entry)
     if not text then return end
     local label = "Buy " .. (amount or entry.short)
     if text == "Sure?" then label, text = text, UI.Coins(total) end
-    FillButton(row.buy, label, text, usable, high)
+    row.buy:Fill(label, text, usable, high)
 end
 
 -- The button for one more, with the price of one, or - and + while you change amounts.
@@ -160,7 +140,7 @@ local function FillOne(row, entry)
     row.minus:SetShown(editing)
     row.one:SetShown(not editing)
     local usable, price, high, agreed, none = Auction.OneState(client, entry.item)
-    FillButton(row.one, agreed and "Sure?" or "Buy 1", price and UI.Coins(price) or none and "None" or "...", usable, high)
+    row.one:Fill(agreed and "Sure?" or "Buy 1", price and UI.Coins(price) or none and "None" or "...", usable, high)
 end
 
 -- The lower line: how many you have of how many, and what makes the row special.
@@ -252,20 +232,6 @@ end
 
 local Column = {}
 
-function Column:Scroll(offset)
-    local room = math.max(self.content - self:GetHeight(), 0)
-    self.offset = math.min(math.max(offset, 0), room)
-    self:SetVerticalScroll(self.offset)
-    self.thumb:SetShown(room > 0)
-    if room > 0 then
-        local height = self:GetHeight()
-        local size = math.max(height * height / self.content, 20)
-        self.thumb:SetHeight(size)
-        self.thumb:ClearAllPoints()
-        self.thumb:SetPoint("TOPLEFT", self, "TOPRIGHT", 4, -(height - size) * self.offset / room)
-    end
-end
-
 function Column:Fill(groups, empty)
     local width, y = self:GetWidth(), 0
     local rows, sums = 0, 0 -- used so far
@@ -314,18 +280,10 @@ end
 
 -- A list that scrolls with the mouse wheel. The settings page has two as well.
 function ns.CreateColumn(parent)
-    local column = Mixin(CreateFrame("ScrollFrame", nil, parent), Column)
-    column.rows, column.sums, column.headers, column.offset, column.content = {}, {}, {}, 0, 0
-    column.sheet = CreateFrame("Frame", nil, column)
-    column.sheet:SetSize(1, 1)
-    column:SetScrollChild(column.sheet)
-    column.thumb = parent:CreateTexture(nil, "ARTWORK")
-    column.thumb:SetWidth(3)
-    column.thumb:SetColorTexture(UI.ACCENT[1], UI.ACCENT[2], UI.ACCENT[3], 0.7)
+    local column = Mixin(UI.CreateScroller(parent, ROW * 2), Column)
+    column.rows, column.sums, column.headers = {}, {}, {}
     column.empty = UI.Text(column.sheet, 12, UI.SOFT)
     column.empty:SetPoint("TOPLEFT")
-    column:EnableMouseWheel(true)
-    column:SetScript("OnMouseWheel", function(self, delta) self:Scroll(self.offset - delta * ROW * 2) end)
     return column
 end
 

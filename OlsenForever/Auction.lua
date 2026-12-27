@@ -7,6 +7,9 @@
 -- skipped. A list holds { item, short, vendor, extra, one } in the order to buy. Vendor items are
 -- left alone; extra ones are bought only by their own button, never by the one that goes down the
 -- list. An entry with `one` can also be bought one at a time, even when nothing is short.
+--
+-- Gear comes in versions ("of the Gorilla") that share an item number, so a module that buys gear
+-- names each version with Auction.AddGear and uses that key, a string, where others use a number.
 local _, ns = ...
 
 local Auction = {}
@@ -31,9 +34,15 @@ local buying -- { client, key, item, amount, total, at, single, auction, confirm
 local gone = {} -- auctions already bought, which old results may still show
 local message
 local skipped, usual = {}, {} -- skipped[key][item], until the next visit
+local gear = {} -- gear[key] = { item, base, name }, for this visit
+local versions = {} -- versions[key] = the auction house's own key for that gear, once found
 
 function Auction.IsSkipped(key, id)
     return skipped[key] ~= nil and skipped[key][id] == true
+end
+
+local function Name(id)
+    return gear[id] and gear[id].name or names[id]
 end
 
 -- Drops an item's price, so that it is looked up again.
@@ -52,7 +61,7 @@ local function Bought()
     local done = buying
     buying = nil
     if done.auction then gone[done.auction] = true end
-    OlsenForever.Mail.Add(done.item, done.amount)
+    if not gear[done.item] then OlsenForever.Mail.Add(done.item, done.amount) end -- gear keeps its own count
     Forget(done.item)
     if done.client.onBought then done.client.onBought(done.key, done.item, done.amount) end
 end
@@ -72,8 +81,11 @@ function ns.SetAuctionOpen(open)
     wipe(quotes)
     wipe(asked)
     wipe(agreed)
+    wipe(gear)
+    wipe(versions)
     if open then
         wipe(skipped)
+        wipe(usual)
         -- before our own searches can change them
         for id in pairs(names) do usual[id] = Auction.ScanPrice(id) end
     end
@@ -81,6 +93,14 @@ end
 
 function Auction.IsOpen()
     return isOpen
+end
+
+-- Makes one version of a piece of gear known for this visit: its item number, the item's name, the
+-- name with the suffix, and the price of your last scan.
+function Auction.AddGear(key, item, base, name, price)
+    if not isOpen or gear[key] then return end
+    gear[key] = { item = item, base = base, name = name }
+    usual[key] = price
 end
 
 ---------------------------------------------------------------- Whose turn
@@ -111,12 +131,12 @@ function Auction.ScanPrice(id)
 end
 
 local function IsSingle(id)
-    return C_Item.GetItemMaxStackSizeByID(id) == 1
+    return gear[id] ~= nil or C_Item.GetItemMaxStackSizeByID(id) == 1
 end
 
--- Gear comes in versions that differ, so that is left to you.
+-- Gear that was not named with AddGear could be any version, so that is left to you.
 local function IsYours(id)
-    return IsSingle(id) and C_Item.IsEquippableItem(id)
+    return not gear[id] and IsSingle(id) and C_Item.IsEquippableItem(id)
 end
 
 local function HasQuote(id)
@@ -129,7 +149,11 @@ local function LookUp(id)
     if not C_AuctionHouse.IsThrottledMessageSystemReady() then return true end -- next look tries again
     asked[id] = GetTime()
     lookup = { item = id, at = asked[id] }
-    C_AuctionHouse.SendSearchQuery(C_AuctionHouse.MakeItemKey(id), IsSingle(id) and BY_BUYOUT or BY_PRICE, false)
+    if gear[id] and not versions[id] then -- first find out which versions there are
+        C_AuctionHouse.SendBrowseQuery({ searchString = gear[id].base, sorts = {}, filters = {}, itemClassFilters = {} })
+        return true
+    end
+    C_AuctionHouse.SendSearchQuery(versions[id] or C_AuctionHouse.MakeItemKey(id), IsSingle(id) and BY_BUYOUT or BY_PRICE, false)
     return true
 end
 
@@ -140,7 +164,7 @@ function Auction.Update(client, key, list, all)
     if buying then
         if GetTime() - buying.at < PATIENCE then return end
         if buying.confirmed then
-            print("Olsen Forever: no answer for the last purchase. Check your mail before buying more " .. names[buying.item] .. ".")
+            print("Olsen Forever: no answer for the last purchase. Check your mail before buying more " .. Name(buying.item) .. ".")
             Bought()
             return -- the list still counts it as missing
         end
@@ -186,6 +210,44 @@ local function SetQuote(id, amount, total, each, auction)
     quotes[id] = quote
 end
 
+-- The answer to a search by name. Remembers the version that was asked for, whose auctions are
+-- looked up next, or that there is none.
+local function ReadBrowse()
+    local id = lookup and lookup.item
+    if not isOpen or not gear[id] or versions[id] or not lookup.answered then return end
+    local waiting = false
+    for _, result in ipairs(C_AuctionHouse.GetBrowseResults()) do
+        if result.itemKey.itemID == gear[id].item then
+            local info = C_AuctionHouse.GetItemKeyInfo(result.itemKey)
+            if not info then
+                waiting = true -- the game asks for its name and tells when it comes
+            elseif info.itemName == gear[id].name then
+                versions[id] = result.itemKey
+                DropLookup()
+                return
+            end
+        end
+    end
+    if waiting then return end
+    if C_AuctionHouse.HasFullBrowseResults() then
+        SetQuote(id, 0, 0)
+    else
+        C_AuctionHouse.RequestMoreBrowseResults()
+    end
+end
+
+function ns.OnBrowseResults()
+    if lookup then lookup.answered = true end
+    ReadBrowse()
+end
+ns.OnItemName = ReadBrowse
+
+-- What the auction house wants for a piece of gear: nil before it answered, false if there is none.
+function Auction.Offer(key)
+    local quote = quotes[key]
+    if quote then return quote.amount > 0 and quote.total end
+end
+
 function ns.OnAuctionResults(id)
     local wanted = wants[id]
     if not isOpen or not wanted or IsSingle(id) or buying and buying.item == id then return end
@@ -203,15 +265,32 @@ function ns.OnAuctionResults(id)
     SetQuote(id, amount, total, each)
 end
 
+-- The item or gear key that search results are for.
+local function KeyOf(itemKey)
+    if not itemKey then return end
+    for id, version in pairs(versions) do
+        if version.itemID == itemKey.itemID and version.itemLevel == itemKey.itemLevel and version.itemSuffix == itemKey.itemSuffix then
+            return id
+        end
+    end
+    return itemKey.itemID
+end
+
+-- Is this auction really the version that was asked for?
+local function IsVersion(id, offer)
+    local name = gear[id] and offer.itemLink and C_Item.GetItemNameByID(offer.itemLink)
+    return not name or name == gear[id].name
+end
+
 -- The same for what does not stack: the cheapest auction.
 function ns.OnSingleResults(itemKey)
-    local id = itemKey and itemKey.itemID
+    local id = KeyOf(itemKey)
     if not isOpen or not wants[id] or not IsSingle(id) or buying and buying.item == id then return end
     local best
     for i = 1, C_AuctionHouse.GetNumItemSearchResults(itemKey) do
         local offer = C_AuctionHouse.GetItemSearchResultInfo(itemKey, i)
         local price = offer and offer.buyoutAmount or 0
-        if price > 0 and (offer.quantity or 1) == 1 and not offer.containsOwnerItem and not gone[offer.auctionID]
+        if price > 0 and (offer.quantity or 1) == 1 and not offer.containsOwnerItem and not gone[offer.auctionID] and IsVersion(id, offer)
             and (not best or price < best.buyoutAmount) then
             best = offer
         end
@@ -244,13 +323,13 @@ end
 -- For the button that goes down the list: its text, whether it can be pressed, a remark, and
 -- whether Skip makes sense.
 function Auction.State(client, key)
-    if buying then return "Buying " .. names[buying.item], false end
+    if buying then return "Buying " .. Name(buying.item), false end
     if not MayBuy(client) then return "Busy with " .. holder.name, false end
     if not current then
         if skipped[key] then return "Back to what you skipped", true, message end
         return nil, false, message
     end
-    local name = names[current]
+    local name = Name(current)
     if IsYours(current) then
         return ("Buy %d %s yourself"):format(wants[current], name), false, "The button can't buy gear. Skip it when you have it.", true
     end
@@ -381,6 +460,9 @@ local handlers = {
     AUCTION_HOUSE_CLOSED = function() ns.SetAuctionOpen(false) end,
     COMMODITY_SEARCH_RESULTS_UPDATED = function(id) ns.OnAuctionResults(id) end,
     ITEM_SEARCH_RESULTS_UPDATED = function(itemKey) ns.OnSingleResults(itemKey) end,
+    AUCTION_HOUSE_BROWSE_RESULTS_UPDATED = function() ns.OnBrowseResults() end,
+    AUCTION_HOUSE_BROWSE_RESULTS_ADDED = function() ns.OnBrowseResults() end,
+    ITEM_KEY_ITEM_INFO_RECEIVED = function() ns.OnItemName() end,
     COMMODITY_PRICE_UPDATED = function(_, total) ns.OnAuctionQuote(total) end,
     COMMODITY_PRICE_UNAVAILABLE = function() ns.OnAuctionUnavailable() end,
     COMMODITY_PURCHASE_SUCCEEDED = function() ns.OnAuctionBought() end,
