@@ -24,7 +24,7 @@ local function ServiceID(index)
     if tooltip.type == Enum.TooltipDataType.Spell then return tooltip.id end
 end
 
--- Journeyman first, then recipes in the order the guide needs them.
+-- The next rank first, then recipes in the order the guide needs them.
 local function TrainerOffers()
     local lines = {}
     for index = 1, GetNumTrainerServices() do
@@ -43,13 +43,14 @@ local function TrainerOffers()
             end
         end
     end
-    for _, guide in ipairs(ns.GUIDES) do
-        local rank, cap = ns.Rank(guide)
+    for _, guide in ipairs(ns.ActiveGuides()) do
+        local rank = ns.Rank(guide)
         if rank then
-            if cap <= 75 then
+            local missing = ns.NextRank(guide)
+            if missing then
                 Take(function(line)
-                    return line.id == guide.journeyman or line.name == guide.name
-                        or line.name:find("^Journeyman " .. guide.name:sub(1, 6)) ~= nil
+                    return missing.spell and line.id == missing.spell or line.name == guide.name
+                        or line.name:find("^" .. missing.name .. " " .. guide.name:sub(1, 6)) ~= nil
                 end)
             end
             for _, id in ipairs(ns.Unlearned(guide, rank, ns.IsKnown)) do

@@ -10,7 +10,7 @@ OlsenForever.RegisterModule(ADDON, {
         page:AddRow("Arrow to the trainer or vendor"):AddSwitch(ns.db, "arrow", ns.Refresh)
         page:AddRow("Ping when a batch is done"):AddSwitch(ns.db, "playSound")
         page:AddRow("Sound"):AddMenu(OlsenForever.SoundMenu(ns.db, "sound"))
-        page:AddButtons({ "Open the guide", function() ns.Show() end })
+        page:AddButtons({ "Open the guide", function() ns.Show() end }, { "Get the macro", ns.PickUpMacro })
     end,
 })
 
@@ -21,21 +21,19 @@ SlashCmdList.OLSENFOREVERPROFESSIONS = function() ns.Toggle() end
 
 local handlers = {}
 
-local function Unfinished(guide)
-    local rank = ns.Rank(guide)
-    return rank and rank < ns.GOAL
-end
-
 function handlers.TRADE_SKILL_SHOW()
     local guide = ns.OpenGuide()
-    if guide and ns.db.auto and Unfinished(guide) then ns.Show(guide) end
+    if guide and ns.db.auto and ns.CanLevel(guide) then ns.Show(guide) end
 end
 -- The profession can still be loading at the event above.
 handlers.TRADE_SKILL_LIST_UPDATE = function() ns.Refresh() end
 
--- Leaves characters alone that have neither profession.
+-- Leaves characters alone that have nothing to level here.
 local function IsLeveling()
-    return Unfinished(ns.GUIDES[1]) or Unfinished(ns.GUIDES[2])
+    for _, guide in ipairs(ns.ActiveGuides()) do
+        if ns.CanLevel(guide) then return true end
+    end
+    return false
 end
 
 function handlers.TRAINER_SHOW()
@@ -65,9 +63,15 @@ function handlers.COMMODITY_PURCHASE_FAILED() ns.OnAuctionFailed() end
 function handlers.MAIL_SHOW() ns.SetMailOpen(true) end
 function handlers.MAIL_INBOX_UPDATE() ns.ScanMail() end
 function handlers.MAIL_CLOSED() ns.SetMailOpen(false) end
-function handlers.BAG_UPDATE_DELAYED() ns.MailToBags() end
+function handlers.BAG_UPDATE_DELAYED()
+    ns.MailToBags()
+    ns.UpdateMacro()
+end
 
-function handlers.SKILL_LINES_CHANGED() ns.StopAtTarget() end
+function handlers.SKILL_LINES_CHANGED()
+    ns.StopAtTarget()
+    ns.UpdateMacro()
+end
 
 for _, event in ipairs({
     "TRAINER_UPDATE", "MERCHANT_UPDATE", "SPELLS_CHANGED", "NEW_RECIPE_LEARNED",

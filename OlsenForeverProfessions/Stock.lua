@@ -1,4 +1,4 @@
--- Step 0: everything a profession still needs to 150, what you have, and what waits in the
+-- Step 0: everything a guide still needs, what you have, and what waits in the
 -- mail. Also what the current step is short of.
 local _, ns = ...
 
@@ -72,10 +72,10 @@ end
 local function KeptForOther(guide)
     local first, second = GetProfessions()
     local kept = {}
-    for _, other in ipairs(ns.GUIDES) do
-        local rank = ns.Rank(other) or not (first and second) and 1
-        if other ~= guide and ns.char.stocked[other.skill] and rank then
-            for _, material in ipairs(ns.Materials(other, rank, ns.Count)) do
+    for _, other in ipairs(ns.ActiveGuides()) do
+        local wanted = ns.Rank(other) or not (first and second)
+        if other ~= guide and ns.char.stocked[other.key] and wanted then
+            for _, material in ipairs(ns.Materials(other, ns.PlanRank(other), ns.Count)) do
                 if not material.tool then kept[material.item] = material.need end
             end
         end
@@ -102,7 +102,7 @@ end
 -- Everything still needed: { item, need, bags, mail, short }. `short` is what to buy. It
 -- stays 0 while you have the average amount, so a bit of bad luck does not reopen step 0.
 function ns.ShoppingList(guide)
-    local rank, average = ns.Rank(guide) or 1, {}
+    local rank, average = ns.PlanRank(guide), {}
     for _, material in ipairs(ns.Materials(guide, rank, ns.Count)) do
         average[material.item] = material.need
     end
@@ -116,7 +116,7 @@ end
 
 -- The materials to show for the current step, or for all steps left.
 function ns.StepMaterials(guide, all)
-    return AddOwned(guide, ns.Materials(guide, ns.Rank(guide) or 1, ns.Count, not all))
+    return AddOwned(guide, ns.Materials(guide, ns.PlanRank(guide), ns.Count, not all))
 end
 
 local lastNeeds = {}
@@ -146,13 +146,15 @@ function ns.ScanPrice(item)
     return Auctionator.API.v1.GetAuctionPriceByItemID("Olsen Forever", item)
 end
 
--- How many things are left to buy, and about what the auction part costs.
+-- How many things are left to buy, about what the auction part costs, and the first vendor to
+-- visit (its name in ns.PLACES).
 function ns.StockLeft(guide, list)
     local left = { auction = 0, skipped = 0, vendor = 0, cost = 0 }
     for _, entry in ipairs(list) do
         if entry.short > 0 then
             local where = entry.vendor and "vendor" or ns.IsSkipped(guide, entry.item) and "skipped" or "auction"
             left[where] = left[where] + 1
+            left.seller = left.seller or entry.vendor
             if where == "auction" then left.cost = left.cost + entry.short * (ns.ScanPrice(entry.item) or 0) end
         end
     end

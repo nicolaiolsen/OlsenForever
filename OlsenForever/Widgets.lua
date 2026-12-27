@@ -70,6 +70,18 @@ function ns.CreateButton(parent, width, label, onClick)
     return button
 end
 
+-- setup(root) fills the menu, as with the game's own dropdowns.
+function ns.CreateDropdown(parent, width, setup)
+    local dropdown = CreateFrame("DropdownButton", nil, parent, "WowStyle1DropdownTemplate")
+    dropdown:SetSize(width, 24)
+    if dropdown.Background then dropdown.Background:SetAlpha(0) end
+    ns.Box(dropdown, FIELD)
+    ns.HoverWash(dropdown)
+    if dropdown.Text then SetFont(dropdown.Text, 12) end
+    dropdown:SetupMenu(function(_, root) setup(root) end)
+    return dropdown
+end
+
 -- A pill switch. get() says whether it is on; it repaints itself after a click.
 function ns.CreateSwitch(parent, get, onClick)
     local pill = CreateFrame("Button", nil, parent)
@@ -130,15 +142,8 @@ function Row:AddButton(label, onClick)
     return self
 end
 
--- setup(root) fills the menu, as with the game's own dropdowns.
 function Row:AddMenu(setup)
-    local dropdown = CreateFrame("DropdownButton", nil, self, "WowStyle1DropdownTemplate")
-    dropdown:SetSize(180, 24)
-    if dropdown.Background then dropdown.Background:SetAlpha(0) end
-    ns.Box(dropdown, FIELD)
-    ns.HoverWash(dropdown)
-    if dropdown.Text then SetFont(dropdown.Text, 12) end
-    dropdown:SetupMenu(function(_, root) setup(root) end)
+    local dropdown = ns.CreateDropdown(self, 180, setup)
     self:Place(dropdown)
     tinsert(self.page.menus, dropdown)
     return self

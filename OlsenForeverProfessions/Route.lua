@@ -6,62 +6,67 @@ local SURE = 2 -- seconds a shortage must last: a craft takes materials before i
 
 -- Step 0 lasts until everything is bought, or until you choose to start.
 function ns.OnStepZero(guide)
-    return not ns.char.started[guide.skill] and (ns.Rank(guide) or 1) < ns.GOAL
+    return not ns.char.started[guide.key] and ns.PlanRank(guide) < guide.to
 end
 
 function ns.Start(guide)
-    ns.char.started[guide.skill] = true
+    ns.char.started[guide.key] = true
 end
 
 -- Ends step 0 by itself once nothing is left to buy or to collect for the first steps.
 function ns.CheckStepZero(guide, left, needs)
     if left.auction + left.skipped + left.vendor + #needs.collect > 0 then return end
     if not ns.OnStepZero(guide) then return end
-    ns.char.stocked[guide.skill] = true
+    ns.char.stocked[guide.key] = true
     ns.Start(guide)
 end
 
 ---------------------------------------------------------------- Where to go
 
 -- "auction", "mailbox", "vendor", "trainer", "smithy", or nil when you can stay put. With
--- "trainer" also the tier.
+-- "trainer" also the tier, with "vendor" which one.
 local function NextStop(guide, left, needs)
     if ns.OnStepZero(guide) then
         if left.auction > 0 then return "auction" end
         if #needs.collect > 0 then return "mailbox" end
-        if left.vendor > 0 then return "vendor" end
+        if left.vendor > 0 then return "vendor", left.seller end
         return
     end
     local rank, cap = ns.Rank(guide)
     if not rank then return "trainer", 1 end
     local craft = ns.NextCraft(guide, rank, ns.Count, cap)
-    if not craft or ns.Crafting() then return end
-    if rank >= cap then return "trainer", 2 end
-    if not ns.RECIPES[craft.recipe].auto and not ns.IsKnown(craft.recipe) then
+    if not craft or ns.Crafting() or ns.IsTooLow(guide) then return end
+    if rank >= cap then
+        local missing, tooLow = ns.NextRank(guide)
+        if tooLow then return end
+        return "trainer", missing.tier
+    end
+    local recipe = ns.RECIPES[craft.recipe]
+    if not (recipe.auto or recipe.plans) and not ns.IsKnown(craft.recipe) then
         return "trainer", ns.Tier(craft.recipe)
     end
 
-    local vendor = false
+    local vendor
     for _, need in ipairs(needs.buy) do
         if need.vendor then
-            vendor = true
+            vendor = vendor or need.vendor
         elseif not ns.IsSkipped(guide, need.item) then
             return "auction"
         end
     end
     if #needs.collect > 0 then return "mailbox" end
-    if vendor then return "vendor" end
+    if vendor then return "vendor", vendor end
     if craft.can > 0 and ns.NeedsSmithy(craft.recipe) then return "smithy" end
 end
 
 -- The place to go to and whether you are there with its window open. nil if nowhere.
 function ns.Destination(guide, left, needs)
-    local stop, tier = NextStop(guide, left, needs)
+    local stop, which = NextStop(guide, left, needs)
     if not stop then return end
     local open = stop == "auction" and ns.IsAuctionOpen() or stop == "mailbox" and ns.IsMailOpen() or ns.IsOpen(stop)
-    if stop == "trainer" then return ns.Trainer(guide, tier), open end
+    if stop == "trainer" then return ns.Trainer(guide, which), open end
     local places = ns.PLACES[UnitFactionGroup("player")]
-    return places and places[stop], open
+    return places and places[stop == "vendor" and which or stop], open
 end
 
 ---------------------------------------------------------------- Running short
@@ -77,7 +82,7 @@ local since, told = {}, {} -- by guide
 
 -- One chat message when a step turns out short, and again only after it was solved.
 function ns.TellShortage(guide, needs)
-    if #needs.buy == 0 or ns.OnStepZero(guide) or not ns.Rank(guide) then
+    if #needs.buy == 0 or ns.OnStepZero(guide) or not ns.CanLevel(guide) then
         since[guide], told[guide] = nil, nil
         return
     end

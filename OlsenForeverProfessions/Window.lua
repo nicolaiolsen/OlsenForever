@@ -1,4 +1,5 @@
--- The guide window: a tab per profession, its step 0 or current step, and the buttons.
+-- The guide window: a menu with the professions, the chosen one's step 0 or current step, and
+-- the buttons.
 local _, ns = ...
 local UI = OlsenForever.UI
 
@@ -32,22 +33,51 @@ end
 
 ---------------------------------------------------------------- Which profession
 
--- The tab you chose, else the first profession you have and have not finished.
+-- The one you chose, else the first you can level now, else the first you have.
 function ns.Selected()
-    for _, guide in ipairs(ns.GUIDES) do
+    local guides = ns.ActiveGuides()
+    for _, guide in ipairs(guides) do
         if guide.skill == ns.char.skill then return guide end
     end
-    for _, guide in ipairs(ns.GUIDES) do
-        local rank = ns.Rank(guide)
-        if rank and rank < ns.GOAL then return guide end
+    for _, guide in ipairs(guides) do
+        if ns.CanLevel(guide) then return guide end
     end
-    return ns.GUIDES[1]
+    for _, guide in ipairs(guides) do
+        if ns.Rank(guide) then return guide end
+    end
+    return guides[1]
 end
 
 local function Select(guide)
     ns.char.skill = guide.skill
     window.early = nil
+    ns.UpdateMacro()
     ns.Refresh()
+end
+
+-- "Tailoring  150", in grey if you don't have the profession.
+local function GuideLabel(guide)
+    local rank = ns.Rank(guide)
+    if rank then return guide.name .. "  " .. rank end
+    return "|cff808080" .. guide.name .. "|r"
+end
+
+-- Your own professions first.
+local function FillMenu(root)
+    local function IsSelected(guide) return guide.skill == ns.Selected().skill end
+    for _, known in ipairs({ true, false }) do
+        for _, guide in ipairs(ns.ActiveGuides()) do
+            if (ns.Rank(guide) ~= nil) == known then root:CreateRadio(GuideLabel(guide), IsSelected, Select, guide) end
+        end
+    end
+end
+
+-- The menu's button takes its text from the menu, so it is filled again when that changes.
+local function RefreshMenu(guide)
+    local label = GuideLabel(guide)
+    if window.menuLabel == label then return end
+    window.menuLabel = label
+    window.menu:GenerateMenu()
 end
 
 ---------------------------------------------------------------- Trainer line
@@ -60,12 +90,15 @@ local function TrainerNote(guide, rank, cap)
         return (" from %s in %s."):format(trainer.name, trainer.city)
     end
     if not rank then return "Learn " .. guide.name .. From(1), false, ns.Trainer(guide, 1) end
-    if rank >= ns.GOAL then return end
+    if rank >= guide.to then return end
 
     local lines, first = {}, nil
-    if cap <= 75 and rank >= 50 then
-        first = 2
-        tinsert(lines, "Learn Journeyman before 75" .. From(2))
+    local missing, tooLow = ns.NextRank(guide)
+    if missing and tooLow and rank >= cap then
+        return ("%s needs character level %d. Then learn it%s"):format(missing.name, missing.level, From(missing.tier)), true
+    elseif missing and not tooLow and rank >= missing.skill then
+        first = missing.tier
+        tinsert(lines, ("Learn %s before you pass %d%s"):format(missing.name, missing.cap, From(missing.tier)))
     end
     local ready, later = {}, nil -- ready: tier = { count, cost }
     for _, id in ipairs(ns.Unlearned(guide, rank, ns.IsKnown)) do
@@ -78,7 +111,7 @@ local function TrainerNote(guide, rank, cap)
             later = later or id
         end
     end
-    for tier = 1, 3 do
+    for tier = 1, 4 do
         local group = ready[tier]
         if group then
             first = first or tier
@@ -118,11 +151,12 @@ end
 ---------------------------------------------------------------- Building
 
 -- Shows the tooltip of frame.item while the mouse is on the frame.
+-- An enchant makes no item, so it shows frame.spell.
 local function GiveTooltip(frame)
     frame:EnableMouse(true)
     frame:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-        GameTooltip:SetItemByID(self.item)
+        if self.item then GameTooltip:SetItemByID(self.item) else GameTooltip:SetSpellByID(self.spell) end
         GameTooltip:Show()
     end)
     frame:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -178,14 +212,6 @@ local function SavePosition()
     ns.db.x, ns.db.y = window:GetLeft(), window:GetTop()
 end
 
-local function CreateTab(guide, i)
-    local width = (INNER - 6) / 2
-    local tab = UI.CreateButton(window, width, guide.name, function() Select(guide) end)
-    tab:SetPoint("TOPLEFT", PAD + (i - 1) * (width + 6), -34)
-    tab.guide = guide
-    return tab
-end
-
 local function Create()
     UI.UseAccent()
     window = CreateFrame("Frame", "OlsenForeverProfessionsFrame", UIParent)
@@ -217,8 +243,8 @@ local function Create()
     x:SetText("x")
     close:SetScript("OnClick", function() window:Hide() end)
 
-    window.tabs = {}
-    for i, guide in ipairs(ns.GUIDES) do window.tabs[i] = CreateTab(guide, i) end
+    window.menu = UI.CreateDropdown(window, INNER, FillMenu)
+    window.menu:SetPoint("TOPLEFT", PAD, -34)
 
     window.skill = UI.Text(window, 12, UI.SOFT)
     window.skill:SetPoint("TOPLEFT", PAD, -66)
@@ -350,13 +376,19 @@ end
 
 ---------------------------------------------------------------- Buying: step 0, or later at the auction house
 
+-- How far through the guide you are, 0 to 1.
+function ns.Progress(guide)
+    local from = guide.from > 1 and guide.from or 0
+    return math.max((ns.Rank(guide) or 0) - from, 0) / (guide.to - from)
+end
+
 local function RefreshStock(guide, list, left, needs)
     local rank, ready = ns.Rank(guide), 0
     for _, entry in ipairs(list) do
         if entry.short == 0 then ready = ready + 1 end
     end
     local first = ns.OnStepZero(guide)
-    SetHeading(rank and ("Skill %d / %d"):format(rank, ns.GOAL) or "Not learned",
+    SetHeading(rank and ("Skill %d / %d"):format(rank, guide.to) or "Not learned",
         first and ("Step 0 of %d"):format(#guide.steps) or "", first and "Buy materials" or "Restock",
         ("%d of %d ready"):format(ready, #list), #list == 0 and 1 or ready / #list)
     window.view:Hide()
@@ -383,6 +415,14 @@ local function RefreshStock(guide, list, left, needs)
 
     local lines = {}
     if remark then tinsert(lines, remark) end
+    if ns.IsTooLow(guide) then
+        tinsert(lines, ("This guide starts at skill %d."):format(guide.from))
+    end
+    local missing, tooLow = ns.NextRank(guide)
+    if tooLow and rank >= missing.cap then
+        tinsert(lines, ("%s needs character level %d, so there is no hurry."):format(missing.name, missing.level))
+    end
+    if first and guide.trip then tinsert(lines, guide.trip) end
     if left.auction > 0 then
         local cost = left.cost > 0 and (", about " .. ns.Coins(math.floor(left.cost / 100) * 100)) or ""
         tinsert(lines, ("Auction house: %d to buy%s"):format(left.auction, cost))
@@ -403,8 +443,7 @@ local function NeedsNote(guide, needs)
         local text = "Short for this step: " .. ns.ListItems(needs.buy) .. "."
         for _, need in ipairs(needs.buy) do
             if need.kept then
-                local other = guide == ns.GUIDES[1] and ns.GUIDES[2] or ns.GUIDES[1]
-                return text .. " What " .. other.name .. " needs is not counted."
+                return text .. " What your other profession needs is not counted."
             end
         end
         return text
@@ -415,8 +454,8 @@ end
 -- Shows what the step crafts next. share = how far through the step, 0 to 1.
 local function FillProduct(craft, range, share)
     local product, recipe = window.product, ns.RECIPES[craft.recipe]
-    product.item = recipe.makes
-    product.icon:SetTexture(C_Item.GetItemIconByID(recipe.makes))
+    product.item, product.spell = recipe.makes, craft.recipe
+    product.icon:SetTexture(ns.CraftIcon(craft.recipe))
     product.name:SetText(recipe.name)
     product.range:SetText(range)
     product.fill:SetShown(share > 0)
@@ -425,18 +464,19 @@ end
 
 local function RefreshStep(guide, needs)
     local rank, cap = ns.Rank(guide)
-    local step, number = ns.CurrentStep(guide, rank or 1)
+    local plan = ns.PlanRank(guide)
+    local step, number = ns.CurrentStep(guide, plan)
     if step then
-        local craft = ns.NextCraft(guide, rank or 1, ns.Count, cap)
-        local from = number > 1 and guide.steps[number - 1].to or 1
+        local craft = ns.NextCraft(guide, plan, ns.Count, cap)
+        local from = number > 1 and guide.steps[number - 1].to or guide.from
         FillProduct(craft, craft.target and ("%d to %d"):format(from, step.to) or "part for this step",
-            ((rank or 1) - from) / (step.to - from))
+            (plan - from) / (step.to - from))
     end
     window.product:SetShown(step ~= nil)
-    SetHeading(rank and ("Skill %d / %d"):format(rank, ns.GOAL) or "Not learned",
-        step and ("Step %d of %d"):format(number, #guide.steps) or "", step and "" or "Finished", "", (rank or 0) / ns.GOAL)
+    SetHeading(rank and ("Skill %d / %d"):format(rank, guide.to) or "Not learned",
+        step and ("Step %d of %d"):format(number, #guide.steps) or "", step and "" or "Finished", "", ns.Progress(guide))
 
-    local y = PlaceButton(window.view, step and rank and (ns.char.all and "Materials: all to 150" or "Materials: this step") or nil, true, step and 98 + PRODUCT + 8 or 122)
+    local y = PlaceButton(window.view, step and rank and (ns.char.all and "Materials: all to " .. guide.to or "Materials: this step") or nil, true, step and 98 + PRODUCT + 8 or 122)
     y = FillMaterials(rank and ns.StepMaterials(guide, ns.char.all) or {}, y) + 8
 
     local label, craft = ns.CraftState(guide)
@@ -460,7 +500,7 @@ local function RefreshStep(guide, needs)
         tinsert(lines, trainerNote)
         if early and not needsNote then color = UI.SOFT end
     end
-    if not step then lines[1] = "Expert needs character level 20. This guide ends at 150." end
+    if not step then lines[1] = "This guide ends at " .. guide.to .. "." end
     PlaceNote(#lines > 0 and table.concat(lines, "\n") or nil, color,
         step ~= nil and (window.place ~= nil or trainerNote ~= nil), y)
 end
@@ -482,10 +522,7 @@ function ns.Refresh()
     if window.place or ns.IsOpen("trainer") then window.early = nil end
     ns.PointArrow(not there and (window.place or window.early) or nil)
 
-    for _, tab in ipairs(window.tabs) do
-        local done = (ns.Rank(tab.guide) or 0) >= ns.GOAL
-        Paint(tab.label, tab.guide == guide and UI.ACCENT or done and GOOD or UI.SOFT)
-    end
+    RefreshMenu(guide)
     if ns.OnStepZero(guide) or ns.IsAuctionOpen() and left.auction + left.skipped > 0 then
         RefreshStock(guide, list, left, needs)
     else

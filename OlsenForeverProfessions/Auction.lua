@@ -27,7 +27,7 @@ end
 -- The purchase went through, or probably did: better to look in the mail than to buy twice.
 local function Bought()
     ns.AddToMail(buying.item, buying.amount)
-    ns.char.stocked[buying.guide.skill] = true
+    ns.char.stocked[buying.guide.key] = true
     buying = nil
     Forget()
 end
@@ -64,6 +64,11 @@ local function Search()
     C_AuctionHouse.SendSearchQuery(C_AuctionHouse.MakeItemKey(item), BY_PRICE, false)
 end
 
+-- The game sells what does not stack in another way, which takes a choice between auctions.
+function ns.IsSingle(id)
+    return C_Item.GetItemMaxStackSizeByID(id) == 1
+end
+
 -- Picks the next material and keeps its price coming. Runs whenever the window refreshes.
 function ns.UpdateAuction(guide, list)
     if not isOpen then return end
@@ -87,7 +92,7 @@ function ns.UpdateAuction(guide, list)
         Forget()
         item, wanted = nextItem, short
     end
-    if item and not quote and (not searchedAt or GetTime() - searchedAt > PATIENCE) then Search() end
+    if item and not ns.IsSingle(item) and not quote and (not searchedAt or GetTime() - searchedAt > PATIENCE) then Search() end
 end
 
 function ns.OnAuctionResults(id)
@@ -120,6 +125,9 @@ function ns.AuctionState(guide)
         return
     end
     local name = ns.ITEMS[item]
+    if ns.IsSingle(item) then
+        return ("Buy %d %s yourself"):format(wanted, name), false, name .. " does not stack, so the button can't buy it. Skip it when you have it.", true
+    end
     if not quote then return "Checking the price of " .. name, false, message, true end
     if quote.amount == 0 then return "No " .. name .. " for sale. Look again", true, message, true end
     local price = ns.Coins(quote.total)
