@@ -128,13 +128,15 @@ function ns.CreateSwitch(parent, get, onClick)
     return pill
 end
 
--- "3g 20s 5c"
+local COIN = "%d|TInterface\\MoneyFrame\\UI-%sIcon:11:11:1:0|t"
+
+-- "3g 20s 5c", with the game's coins for the letters.
 function ns.Coins(copper)
     local gold, silver, rest = math.floor(copper / 10000), math.floor(copper / 100) % 100, copper % 100
     local parts = {}
-    if gold > 0 then tinsert(parts, gold .. "g") end
-    if silver > 0 then tinsert(parts, silver .. "s") end
-    if rest > 0 or #parts == 0 then tinsert(parts, rest .. "c") end
+    if gold > 0 then tinsert(parts, COIN:format(gold, "Gold")) end
+    if silver > 0 then tinsert(parts, COIN:format(silver, "Silver")) end
+    if rest > 0 or #parts == 0 then tinsert(parts, COIN:format(rest, "Copper")) end
     return table.concat(parts, " ")
 end
 

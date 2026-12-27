@@ -4,10 +4,10 @@
 local _, ns = ...
 local UI, Auction = OlsenForever.UI, OlsenForever.Auction
 
-local PAD, ROW, HEADER = 16, 20, 20
-local TOP = PAD + 30 -- the right side starts below its buttons
-local BOTTOM = 52 -- and both sides end above the ones at the bottom
-local BUY, ONE = 88, 46 -- widths of a row's two buy buttons
+local PAD, ROW, LINE, HEADER = 16, 42, 26, 26 -- LINE is a later bracket
+local TOP = PAD + 30 -- both sides start below the buttons at the top
+local BOTTOM = 52 -- and end above the ones at the bottom
+local BUY = 80 -- width of a row's two buy buttons
 local GOOD, LOW, WARN = { 0.4, 0.85, 0.45 }, { 0.95, 0.45, 0.4 }, { 1, 0.8, 0.35 }
 local KEY = "consumables" -- what was skipped is kept under this
 local VIEWS = { { "coming", "Coming up" }, { "endgame", "Endgame" }, { "other", "Other" } }
@@ -30,9 +30,9 @@ end
 -- A small minus or plus that changes the row's amount.
 local function Stepper(row, sign, change)
     local button = CreateFrame("Button", nil, row)
-    button:SetSize(16, ROW)
+    button:SetSize(28, ROW - 8)
     UI.HoverWash(button)
-    local caption = UI.Text(button, 13, UI.SOFT)
+    local caption = UI.Text(button, 16, UI.TEXT)
     caption:SetPoint("CENTER")
     caption:SetText(sign)
     button:SetScript("OnClick", function()
@@ -43,7 +43,7 @@ local function Stepper(row, sign, change)
 end
 
 -- The menu with all ranks of a row's item: level and price of each, and hovering shows the item.
-local function OpenRanks(button, name)
+local function OpenRanks(row, name)
     local ranks = ns.Ranks(name)
     local function IsSelected(item)
         for _, rank in ipairs(ranks) do
@@ -55,7 +55,7 @@ local function OpenRanks(button, name)
         ns.Pick(name, item or nil)
         ns.Refresh()
     end
-    MenuUtil.CreateContextMenu(button, function(_, root)
+    MenuUtil.CreateContextMenu(row, function(_, root)
         root:CreateTitle(ranks.label .. " (price each, last scan)")
         root:CreateRadio("Best one for sale", IsSelected, Select, false)
         for i = #ranks, 1, -1 do
@@ -70,108 +70,108 @@ local function OpenRanks(button, name)
     end)
 end
 
+-- Adds a second line to a button: what it does on top, the price below.
+local function AddPrice(button)
+    button:SetHeight(ROW - 8)
+    button.label:ClearAllPoints()
+    button.label:SetPoint("CENTER", 0, 7)
+    button.price = UI.Text(button, 11, UI.TEXT)
+    button.price:SetPoint("CENTER", 0, -7)
+end
+
 local function CreateRow(parent)
     local row = CreateFrame("Frame", nil, parent)
     row:SetHeight(ROW)
+    local line = row:CreateTexture(nil, "BACKGROUND") -- between the rows
+    line:SetPoint("BOTTOMLEFT")
+    line:SetPoint("BOTTOMRIGHT")
+    line:SetHeight(1)
+    line:SetColorTexture(1, 1, 1, 0.07)
     row.icon = row:CreateTexture(nil, "ARTWORK")
-    row.icon:SetSize(16, 16)
+    row.icon:SetSize(30, 30)
+    row.icon:SetPoint("LEFT")
     row.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-    row.level = UI.Text(row, 12, UI.SOFT) -- only on what comes up
-    row.level:SetPoint("LEFT")
-    row.name = UI.Text(row, 12, UI.TEXT)
-    row.name:SetPoint("LEFT", row.icon, "RIGHT", 6, 0)
+
+    row.one = UI.CreateButton(row, BUY, "Buy 1", function()
+        Auction.Press(client, KEY, row.item, true)
+        ns.Refresh()
+    end)
+    AddPrice(row.one)
+    row.one:SetPoint("RIGHT")
     row.buy = UI.CreateButton(row, BUY, "", function()
         Auction.Press(client, KEY, row.item)
         ns.Refresh()
     end)
-    row.buy:SetHeight(ROW - 2)
-    row.buy:SetPoint("RIGHT")
-    row.mail = UI.Text(row, 12, UI.SOFT) -- in the button's place when nothing is missing
-    row.mail:SetPoint("RIGHT", -4, 0)
-    row.one = UI.CreateButton(row, ONE, "Buy 1", function()
-        Auction.Press(client, KEY, row.item, true)
-        ns.Refresh()
-    end)
-    row.one:SetHeight(ROW - 2)
-    row.one:SetPoint("RIGHT", -BUY - 4, 0)
-    row.one:HookScript("OnEnter", function(self)
-        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-        GameTooltip:SetText(row.price and "One more for " .. UI.Coins(row.price) or "Checking the price, or none for sale")
-        GameTooltip:Show()
-    end)
-    row.one:HookScript("OnLeave", function() GameTooltip:Hide() end)
+    AddPrice(row.buy)
+    row.buy:SetPoint("RIGHT", -BUY - 4, 0)
     row.plus = Stepper(row, "+", 1) -- these two take the place of "Buy 1" while you change amounts
-    row.plus:SetPoint("RIGHT", -BUY - 8, 0)
+    row.plus:SetPoint("RIGHT", -4, 0)
     row.minus = Stepper(row, "-", -1)
-    row.minus:SetPoint("RIGHT", row.plus, "LEFT")
-    row.count = UI.Text(row, 12, UI.TEXT)
-    row.count:SetPoint("RIGHT", -BUY - ONE - 12, 0)
-    row.ranks = CreateFrame("Button", nil, row)
-    row.ranks:SetSize(16, ROW)
-    row.ranks:SetPoint("RIGHT", row.count, "LEFT", -4, 0)
-    UI.HoverWash(row.ranks)
-    row.ranks.mark = UI.Text(row.ranks, 12, UI.ACCENT)
-    row.ranks.mark:SetPoint("CENTER")
-    row.ranks.mark:SetText("v")
-    row.ranks:SetScript("OnClick", function(self) OpenRanks(self, row.entry.chain) end)
-    row.ranks:SetScript("OnEnter", function(self)
-        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-        GameTooltip:SetText(row.entry.picked and "You picked this rank yourself. Click to change it" or "Choose a cheaper or better rank")
-        GameTooltip:Show()
-    end)
-    row.ranks:SetScript("OnLeave", function() GameTooltip:Hide() end)
-    row.name:SetPoint("RIGHT", row.ranks, "LEFT", -2, 0)
+    row.minus:SetPoint("RIGHT", row.plus, "LEFT", -6, 0)
+
+    row.name = UI.Text(row, 13, UI.TEXT) -- the upper line
     row.name:SetJustifyH("LEFT")
     row.name:SetWordWrap(false)
+    row.level = UI.Text(row, 11, UI.SOFT) -- the lower line; the level only on what comes up
+    row.level:SetPoint("LEFT", row.icon, "RIGHT", 8, -8)
+    row.count = UI.Text(row, 11, UI.TEXT)
+    row.rank = UI.Text(row, 11, UI.SOFT) -- whether you chose the rank
+    row.rank:SetPoint("LEFT", row.count, "RIGHT", 8, 0)
     row:EnableMouse(true)
     row:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         GameTooltip:SetItemByID(self.item)
+        if self.hasRanks then
+            GameTooltip:AddLine("Right-click to choose a rank", UI.ACCENT[1], UI.ACCENT[2], UI.ACCENT[3])
+        end
         GameTooltip:Show()
     end)
     row:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    row:SetScript("OnMouseUp", function(self, button)
+        if button ~= "RightButton" or not self.hasRanks then return end
+        GameTooltip:Hide()
+        OpenRanks(self, self.entry.chain)
+    end)
     return row
 end
 
--- What the missing amount costs, on the row's button.
-local function FillBuy(row, entry)
-    local text, usable, high = Auction.ItemState(client, entry.item)
-    row.buy:SetShown(text ~= nil)
-    row.mail:SetText(not text and entry.mail > 0 and entry.mail .. " in mail" or "")
-    if not text then return end
-    row.buy.label:SetText(text)
-    Paint(row.buy.label, high and WARN or UI.TEXT)
-    row.buy:SetEnabled(usable == true)
-    row.buy.label:SetAlpha(usable and 1 or 0.5)
+local function FillButton(button, label, price, usable, high)
+    button.label:SetText(label)
+    button.price:SetText(price)
+    Paint(button.price, high and WARN or UI.TEXT)
+    button:SetEnabled(usable == true)
+    button.label:SetAlpha(usable and 1 or 0.5)
+    button.price:SetAlpha(usable and 1 or 0.5)
 end
 
--- The button for one more, or - and + while you change amounts.
+-- The button for the missing amount, with what all of it costs.
+local function FillBuy(row, entry)
+    local text, usable, high, amount, total = Auction.ItemState(client, entry.item)
+    row.buy:SetShown(text ~= nil and not (entry.batch and entry.need == 1)) -- "Buy 1" does the same
+    if not text then return end
+    local label = "Buy " .. (amount or entry.short)
+    if text == "Sure?" then label, text = text, UI.Coins(total) end
+    FillButton(row.buy, label, text, usable, high)
+end
+
+-- The button for one more, with the price of one, or - and + while you change amounts.
 local function FillOne(row, entry)
     row.plus:SetShown(editing)
     row.minus:SetShown(editing)
-    row.one:SetShown(not editing and not (entry.batch and entry.need == 1)) -- the other button does the same
-    local usable, price, high, agreed = Auction.OneState(client, entry.item)
-    row.price = price
-    row.one.label:SetText(agreed and "Sure?" or "Buy 1")
-    Paint(row.one.label, high and WARN or UI.TEXT)
-    row.one:SetEnabled(usable == true)
-    row.one.label:SetAlpha(usable and 1 or 0.5)
+    row.one:SetShown(not editing)
+    local usable, price, high, agreed, none = Auction.OneState(client, entry.item)
+    FillButton(row.one, agreed and "Sure?" or "Buy 1", price and UI.Coins(price) or none and "None" or "...", usable, high)
 end
 
-local function FillRow(row, entry)
-    row.item, row.entry = entry.item, entry
-    row.level:SetText(entry.level or "")
-    row.icon:SetPoint("LEFT", entry.level and 26 or 0, 0)
-    row.icon:SetTexture(C_Item.GetItemIconByID(entry.item))
-    row.name:SetText(ns.NAMES[entry.item])
-    FillBuy(row, entry)
-    FillOne(row, entry)
-    row.ranks:SetShown(entry.chain ~= nil and ns.HasRanks(entry.chain))
-    Paint(row.ranks.mark, entry.picked and WARN or UI.ACCENT)
-    if entry.batch then -- how many you have, and how many a click buys
-        local have = entry.bags + entry.mail
-        Paint(row.name, UI.TEXT)
-        row.count:SetText((entry.tag and entry.tag .. ", " or "") .. (have > 0 and "have " .. have .. ", " or "") .. "x" .. entry.need)
+-- The lower line: how many you have of how many, and what makes the row special.
+local function FillCount(row, entry)
+    local have = entry.bags + entry.mail
+    local mail = entry.mail > 0 and (", %d in mail"):format(entry.mail) or ""
+    if entry.batch then
+        local parts = { entry.tag }
+        if have > 0 then tinsert(parts, "have " .. have) end
+        if entry.need > 1 or #parts == 0 then tinsert(parts, "x" .. entry.need) end
+        row.count:SetText(table.concat(parts, ", "))
         Paint(row.count, UI.SOFT)
         return
     end
@@ -182,15 +182,38 @@ local function FillRow(row, entry)
         Paint(row.count, UI.SOFT)
         return
     end
-    row.count:SetText(entry.bags + entry.mail .. "/" .. entry.need)
+    row.count:SetText(have .. "/" .. entry.need .. mail)
     Paint(row.count, entry.short > 0 and ((skipped or entry.extra) and UI.SOFT or LOW) or entry.bags < entry.need and WARN or GOOD)
+end
+
+local function FillRow(row, entry)
+    row.item, row.entry = entry.item, entry
+    row.icon:SetTexture(C_Item.GetItemIconByID(entry.item))
+    row.name:SetText(ns.NAMES[entry.item])
+    Paint(row.name, UI.TEXT)
+    FillBuy(row, entry)
+    FillOne(row, entry)
+    row.name:ClearAllPoints() -- it gets the room of a hidden button
+    row.name:SetPoint("LEFT", row.icon, "RIGHT", 8, 8)
+    row.name:SetPoint("RIGHT", row.buy:IsShown() and row.buy or row.one, "LEFT", -8, 8)
+    row.level:SetText(entry.level and "Level " .. entry.level or "")
+    row.count:ClearAllPoints()
+    if entry.level then
+        row.count:SetPoint("LEFT", row.level, "RIGHT", 8, 0)
+    else
+        row.count:SetPoint("LEFT", row.icon, "RIGHT", 8, -8)
+    end
+    FillCount(row, entry)
+    row.hasRanks = entry.chain ~= nil and ns.HasRanks(entry.chain)
+    row.rank:SetText(entry.picked and "Chosen" or row.hasRanks and not entry.level and "Highest" or "")
+    Paint(row.rank, entry.picked and WARN or UI.SOFT)
 end
 
 -- A line for a bracket further ahead: its levels, how many items and what they cost. Hovering
 -- lists them, a click unfolds them into rows with their own buy buttons.
 local function CreateSum(parent)
     local line = CreateFrame("Button", nil, parent)
-    line:SetHeight(ROW)
+    line:SetHeight(LINE)
     line.levels = UI.Text(line, 12, UI.SOFT)
     line.levels:SetPoint("LEFT", 14, 0)
     line.arrow = UI.Text(line, 12, UI.ACCENT)
@@ -247,36 +270,38 @@ function Column:Fill(groups, empty)
     local width, y = self:GetWidth(), 0
     local rows, sums = 0, 0 -- used so far
     self.sheet:SetWidth(width)
-    local function Place(line)
+    local function Place(line, height)
         line:ClearAllPoints()
         line:SetPoint("TOPLEFT", 0, -y)
         line:SetWidth(width)
         line:Show()
-        y = y + ROW
+        y = y + height
     end
     local function PlaceRow(entry)
         rows = rows + 1
         self.rows[rows] = self.rows[rows] or CreateRow(self.sheet)
         FillRow(self.rows[rows], entry)
-        Place(self.rows[rows])
+        Place(self.rows[rows], ROW)
     end
     for i, group in ipairs(groups) do
-        self.headers[i] = self.headers[i] or UI.Text(self.sheet, 12, UI.ACCENT)
-        local header = self.headers[i]
-        header:ClearAllPoints()
-        header:SetPoint("TOPLEFT", 0, -y)
-        header:SetText(group.title)
-        header:Show()
-        y = y + HEADER
+        if group.title then
+            self.headers[i] = self.headers[i] or UI.Text(self.sheet, 12, UI.ACCENT)
+            local header = self.headers[i]
+            header:ClearAllPoints()
+            header:SetPoint("TOPLEFT", 0, -y - 4)
+            header:SetText(group.title)
+            header:Show()
+            y = y + HEADER
+        end
         for _, entry in ipairs(group.items) do PlaceRow(entry) end
         for _, sum in ipairs(group.sums or {}) do
             sums = sums + 1
             self.sums[sums] = self.sums[sums] or CreateSum(self.sheet)
             FillSum(self.sums[sums], sum)
-            Place(self.sums[sums])
+            Place(self.sums[sums], LINE)
             for _, entry in ipairs(sum.open and sum.rows or {}) do PlaceRow(entry) end
         end
-        y = y + 4
+        y = y + 10
     end
     for i = #groups + 1, #self.headers do self.headers[i]:Hide() end
     for i = rows + 1, #self.rows do self.rows[i]:Hide() end
@@ -331,11 +356,13 @@ end
 function ns.BuildPage(frame)
     page = frame
     left, right = ns.CreateColumn(page), ns.CreateColumn(page)
-    left:SetPoint("TOPLEFT", PAD, -PAD)
+    left:SetPoint("TOPLEFT", PAD, -TOP)
     left:SetPoint("BOTTOMRIGHT", page, "BOTTOM", -PAD / 2, BOTTOM)
     right:SetPoint("TOPLEFT", page, "TOP", PAD / 2, -TOP)
     right:SetPoint("BOTTOMRIGHT", -PAD, BOTTOM)
     CreateChoices()
+    page.title = UI.Text(page, 13, UI.ACCENT) -- stays put while the list scrolls
+    page.title:SetPoint("TOPLEFT", PAD, -PAD - 2)
     page.edit = UI.CreateButton(page, 120, "", function()
         editing = not editing
         ns.Refresh()
@@ -378,7 +405,8 @@ function ns.Refresh()
     page.wait = 0
     local now, side, all = ns.Lists(view, open)
     Auction.Update(client, KEY, all, true)
-    left:Fill({ now })
+    page.title:SetText(now.title)
+    left:Fill({ { items = now.items } })
     right:Fill(side, EMPTY[view])
     for _, button in ipairs(choices) do UI.SetLit(button, button.isOn()) end
     page.edit.label:SetText(editing and "Lock amounts" or "Change amounts")

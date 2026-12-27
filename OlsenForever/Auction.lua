@@ -267,7 +267,8 @@ function Auction.State(client, key)
     return label, true, message, true
 end
 
--- For a button of one item: its text, whether it can be pressed, and whether the price is high.
+-- For a button of one item: its text, whether it can be pressed, whether the price is high, how
+-- many it buys and what they cost.
 function Auction.ItemState(client, id)
     if (wants[id] or 0) == 0 or IsYours(id) or not MayBuy(client) then return end
     if buying and buying.item == id then return "Buying", false end
@@ -277,14 +278,14 @@ function Auction.ItemState(client, id)
     local high = Times(id, quote) >= PRICEY
     local text = ns.Coins(quote.total)
     if agreed[id] == quote then text = "Sure?" end
-    return text, not buying and quote.total <= GetMoney(), high
+    return text, not buying and quote.total <= GetMoney(), high, quote.amount, quote.total
 end
 
 -- For a button that buys one more: whether it can be pressed, the price if known, whether that is
--- high, and whether it was pressed once at a high price.
+-- high, whether it was pressed once at a high price, and whether there is none for sale.
 function Auction.OneState(client, id)
     local offer = wants[id] and not IsYours(id) and MayBuy(client) and HasQuote(id) and quotes[id].one
-    if not offer then return false end
+    if not offer then return false, nil, nil, nil, HasQuote(id) end
     return not buying and offer.total <= GetMoney(), offer.total, Times(id, offer) >= PRICEY, agreed[id] == offer
 end
 

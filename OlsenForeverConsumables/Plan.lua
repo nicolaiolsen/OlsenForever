@@ -175,7 +175,7 @@ local function Look(name, level)
         for j = i + 1, last do
             if j == pick or suggested(chain[j]) then ends = math.min(ends, math.max(chain[j][2], chain[i][2])) end
         end
-        return { item = chain[i][1], untilLevel = ends, chain = name, picked = pick ~= nil }
+        return { item = chain[i][1], untilLevel = ends, chain = name, picked = i == pick }
     end
     -- A cheaper rank that comes no earlier than a better one is only worth picking.
     local function IsStep(i)

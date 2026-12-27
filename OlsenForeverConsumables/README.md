@@ -7,19 +7,19 @@ A page in the auction house, under the **Olsen Forever** tab, with the consumabl
   - **Endgame**: the expensive items from level 50 up, such as flasks, Elemental Sharpening Stone or Elixir of the Grizzly. Those that suit your build come first, and the ones above your level show it in front. They are never put in Now unless you pick them.
   - **Other**: the best version for your level of everything that is not recommended for you, such as Elixir of Minor Force for a priest or Dragonbreath Chili. What your class cannot use is left out.
 - **Now** takes the best rank for your level that your Auctionator scans have seen for sale, whatever it costs. Endgame ranks show up in Coming up with the word endgame, are not in the bracket's cost, and one click buys 1.
-- **Choosing a rank**: the arrow on a row opens a menu with all ranks, their levels and last scanned prices. Hover over one for its full tooltip. Your pick replaces the best one, and Buy all buys it, until you choose "Best one for sale" again. The arrow is yellow while a pick is active. Better ranks stay in Coming up, marked "not picked". A pick above your level is used once you reach it.
+- **Choosing a rank**: right-click a row for a menu with all ranks, their levels and last scanned prices. Hover over one for its full tooltip. Your pick replaces the best one, and Buy all buys it, until you choose "Best one for sale" again. The row says Highest, or Chosen in yellow while a pick is active. Better ranks stay in Coming up, marked "not picked". A pick above your level is used once you reach it.
 - The **settings page** (`/of`, Consumables) holds your choices, kept per character:
   - **Focus**: Attack power or Spell power for a paladin, shaman or druid, Ranged or Melee for a hunter, Frost or Fire for a mage. What a focus drops moves to Other.
   - **On your list**: a switch for each type, grouped into food, elixirs, weapon and potions. On puts it in Now and Coming up with all its versions, off leaves it in Other. Each focus has its own list. Types with only endgame items have no switch. The **?** lists all ranks of a type with their levels and prices.
   - **Reset lists** (with your picked ranks) and **Reset amounts** bring back the defaults.
 - **Amounts** are worked out for you: enough until the next version takes over, counted from your level and experience, for at most 5 hours of play and at most a full stack. **Buy for at most** on the settings page changes the 5 hours. What is in your bags and in the mail is subtracted. Buffs count for half of the hours played, the rest being towns and travel. The hours per level are in `Items.lua` (`ns.HOURS`), from section 13 of `consumables-progression.md`.
 - Long lists scroll with the mouse wheel.
-- The button on a row shows what the missing amount costs and buys it in one click. It is gone when you have enough. Items in your bags and in the mail both count; the number is yellow while some wait in the mail. A skipped item is grey.
+- Each row shows the full name, how many you have of how many, and two buttons. The left one buys everything missing in one click, with the price of all of it, and is gone when you have enough. Items in your bags and in the mail both count; the number is yellow while some wait in the mail. A skipped item is grey.
 - **Buy all** buys the next missing item under Now, from the top. Everything on the right side is bought only with the buttons on its row. The game wants a click for each purchase, so keep pressing. **Skip** makes it leave an item out until you open the auction house again.
 - Prices are looked up one after another when the page opens, from the top.
-- **Buy 1** on a row buys a single extra one, also when you have enough. Hover over it for the price.
+- **Buy 1** on a row buys a single extra one, also when you have enough, and shows the price of one.
 - **Change amounts** shows a - and + on each row, and **Lock amounts** hides them again. They set your own amount, up to a full stack. At 0 the item is off. In Endgame they change how many one click buys, starting at 1.
-- If a price is 1.5 times your last Auctionator scan or more, its text is yellow and the button wants a second click.
+- If a price is 1.5 times your last Auctionator scan or more, it is yellow and the button wants a second click.
 - Wizard oils do not stack, so they are bought one per click.
 - Weapon stones follow the weapon you hold: sharpening stones for blades and axes, weightstones for the rest.
 - A priest who knows Divine Spirit gets no Spirit elixirs, as they do not stack.
