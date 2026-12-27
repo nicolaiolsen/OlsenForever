@@ -1,5 +1,5 @@
 -- A fourth button on atrocityEssentials' RestedXP window, left of the lock: shows or hides
--- RestedXP's waypoint arrow. It only hooks into both addons, so their updates don't remove it.
+-- RestedXP's waypoint arrow, and right-click the words under it. It only hooks into both addons, so their updates don't remove it.
 -- Without them, or if an update renames what it needs, there is simply no button.
 
 local WINDOW = "atrocityEssentials_RXLWindow"
@@ -31,11 +31,26 @@ local function Paint()
     button.art:SetVertexColor(r, g, b, 1)
 end
 
+-- atrocityEssentials' own settings for the window and arrow, and whether the arrow shows the
+-- objective's words. Nil if an update moved them; then right-click does nothing.
+local function Words()
+    local ns = _G.atrocityEssentials.NS
+    local core = ns and ns.RXL and ns.RXL.Core
+    local saved = ns and ns.db and ns.db.profile.RestedXPLook
+    if not (core and core.Get and saved) then return end
+    return saved, core.Get("ArrowWords") == true
+end
+
 local function ShowTip()
     GameTooltip:SetOwner(button, "ANCHOR_TOP")
     local r, g, b = _G.RXPG_ARROW.texture:GetVertexColor()
     GameTooltip:AddLine(IsOn() and "Waypoint arrow shown" or "Waypoint arrow hidden", r, g, b)
     GameTooltip:AddDoubleLine("Click", IsOn() and "Hide the arrow" or "Show the arrow", 1, 1, 1, 0.6, 0.6, 0.6)
+    local saved, words = Words()
+    if saved then
+        GameTooltip:AddDoubleLine("Right-click", words and "Hide the objective's words" or "Show the objective's words",
+            1, 1, 1, 0.6, 0.6, 0.6)
+    end
     GameTooltip:Show()
 end
 
@@ -49,6 +64,20 @@ local function Flip()
     ShowTip()
 end
 
+-- The same as "Show the Objective's Words" on atrocityEssentials' RestedXP page.
+local function FlipWords()
+    local saved, words = Words()
+    if not saved then return end
+    saved.ArrowWords = not words
+    _G.atrocityEssentials:GetModule("RestedXPLook"):ApplySettings()
+    -- Its settings window keeps drawn pages; have it draw the checkbox again.
+    local gui = _G.atrocityEssentials.NS.GUIFrame
+    if gui and gui.InvalidateContentCache then
+        if gui:IsShown() then gui:RefreshContent() else gui:InvalidateContentCache() end
+    end
+    ShowTip()
+end
+
 local function Attach()
     local window = _G[WINDOW]
     if button or not (window and window.lock and window.groupLine) then return end
@@ -59,7 +88,10 @@ local function Attach()
     button.art:SetPoint("TOPLEFT", INSET, -INSET)
     button.art:SetPoint("BOTTOMRIGHT", -INSET, INSET)
     button.art:SetTexture(ARROW)
-    button:SetScript("OnClick", Flip)
+    button:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    button:SetScript("OnClick", function(_, which)
+        if which == "RightButton" then FlipWords() else Flip() end
+    end)
     button:SetScript("OnEnter", function() Paint() ShowTip() end)
     button:SetScript("OnLeave", function() GameTooltip:Hide() Paint() end)
 
