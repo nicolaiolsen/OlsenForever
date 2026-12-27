@@ -4,8 +4,9 @@
 --
 -- Only one purchase can run at a time, so the modules share this. Each passes a `client`,
 -- { name, onBought(key, item, amount), buyText }, and a `key` for the list, which keeps what was
--- skipped. A list holds { item, short, vendor, extra } in the order to buy. Vendor items are left
--- alone; extra ones are bought only by their own button, never by the one that goes down the list.
+-- skipped. A list holds { item, short, vendor, extra, one } in the order to buy. Vendor items are
+-- left alone; extra ones are bought only by their own button, never by the one that goes down the
+-- list. An entry with `one` can also be bought one at a time, even when nothing is short.
 local _, ns = ...
 
 local Auction = {}
@@ -20,12 +21,12 @@ local BY_BUYOUT = { { sortOrder = 4, reverseSort = false } } -- for the rest
 local names = ns.itemNames
 local isOpen = false
 local holder -- the client that has the auction house to itself
-local wants = {} -- wants[item] = how many the list on screen is short of
+local wants = {} -- wants[item] = how many the list on screen is short of; 0 = only the price of one
 local current -- the first item of that list to buy
-local quotes = {} -- quotes[item] = { wanted, amount, total, at, auction }
+local quotes = {} -- quotes[item] = { wanted, amount, total, at, auction, one = { amount, total, at, auction } }
 local asked = {} -- asked[item] = when its price was last looked up
 local lookup -- { item, at }, the price being looked up; one at a time
-local agreed = {} -- agreed[item]: pressed once at a high price
+local agreed = {} -- agreed[item]: the quote or offer of one that was pressed once at a high price
 local buying -- { client, key, item, amount, total, at, single, auction, confirmed }
 local gone = {} -- auctions already bought, which old results may still show
 local message
@@ -149,6 +150,7 @@ function Auction.Update(client, key, list, all)
     current = nil
     wipe(wants)
     for _, entry in ipairs(list) do
+        if entry.one and not entry.vendor then wants[entry.item] = 0 end
         if entry.short > 0 and not entry.vendor then
             wants[entry.item] = entry.short
             if not current and not entry.extra and not Auction.IsSkipped(key, entry.item) then current = entry.item end
@@ -159,29 +161,46 @@ function Auction.Update(client, key, list, all)
     lookup = nil
     if current and LookUp(current) or not all then return end
     for _, entry in ipairs(list) do
-        if wants[entry.item] and LookUp(entry.item) then return end
+        if entry.short > 0 and wants[entry.item] and LookUp(entry.item) then return end
+    end
+    for _, entry in ipairs(list) do
+        if wants[entry.item] == 0 and LookUp(entry.item) then return end
     end
 end
 
-local function SetQuote(id, amount, total, auction)
+-- `each` is the price of the cheapest one, nil if there is none.
+local function SetQuote(id, amount, total, each, auction)
     if lookup and lookup.item == id then lookup = nil end
-    if quotes[id] and quotes[id].total ~= total then agreed[id] = nil end
-    quotes[id] = { wanted = wants[id], amount = amount, total = total, at = GetTime(), auction = auction }
+    local now, old = GetTime(), quotes[id]
+    local quote = { wanted = wants[id], amount = amount, total = total, at = now, auction = auction }
+    if each then quote.one = { amount = 1, total = each, at = now, auction = auction } end
+    if old and agreed[id] then -- still agreed if the price is the same
+        if agreed[id] == old and old.total == total then
+            agreed[id] = quote
+        elseif agreed[id] == old.one and old.one.total == each then
+            agreed[id] = quote.one
+        else
+            agreed[id] = nil
+        end
+    end
+    quotes[id] = quote
 end
 
 function ns.OnAuctionResults(id)
     local wanted = wants[id]
     if not isOpen or not wanted or IsSingle(id) or buying and buying.item == id then return end
-    local amount, total = 0, 0
+    local amount, total, each = 0, 0, nil
     for i = 1, C_AuctionHouse.GetNumCommoditySearchResults(id) do
         local offer = C_AuctionHouse.GetCommoditySearchResultInfo(id, i)
-        if not offer or amount >= wanted then break end
-        local take = math.min(offer.quantity - (offer.numOwnerItems or 0), wanted - amount)
-        if take > 0 then
+        if not offer or each and amount >= wanted then break end
+        local others = offer.quantity - (offer.numOwnerItems or 0)
+        if others > 0 then
+            local take = math.min(others, wanted - amount)
+            each = each or offer.unitPrice
             amount, total = amount + take, total + take * offer.unitPrice
         end
     end
-    SetQuote(id, amount, total)
+    SetQuote(id, amount, total, each)
 end
 
 -- The same for what does not stack: the cheapest auction.
@@ -197,11 +216,13 @@ function ns.OnSingleResults(itemKey)
             best = offer
         end
     end
-    SetQuote(id, best and 1 or 0, best and best.buyoutAmount or 0, best and best.auctionID)
+    local price = best and best.buyoutAmount
+    SetQuote(id, best and 1 or 0, price or 0, price, best and best.auctionID)
 end
 
-local function Times(id)
-    local each, quote = usual[id], quotes[id]
+-- How many times the last scan's price a quote or offer is.
+local function Times(id, quote)
+    local each = usual[id]
     return each and each > 0 and quote.total / quote.amount / each or 1
 end
 
@@ -239,28 +260,36 @@ function Auction.State(client, key)
     local price = ns.Coins(quote.total)
     if quote.total > GetMoney() then return ("%s: not enough gold (%s)"):format(name, price), false, message, true end
     local label = (client.buyText or "Buy %d %s: %s"):format(quote.amount, name, price)
-    if Times(current) >= PRICEY then
-        if not agreed[current] then label = "High price. " .. label end
-        return label, true, ("%.1f times your last scan's price.%s"):format(Times(current), agreed[current] and " Press again to buy." or ""), true
+    if Times(current, quote) >= PRICEY then
+        if agreed[current] ~= quote then label = "High price. " .. label end
+        return label, true, ("%.1f times your last scan's price.%s"):format(Times(current, quote), agreed[current] == quote and " Press again to buy." or ""), true
     end
     return label, true, message, true
 end
 
 -- For a button of one item: its text, whether it can be pressed, and whether the price is high.
 function Auction.ItemState(client, id)
-    if not wants[id] or IsYours(id) or not MayBuy(client) then return end
+    if (wants[id] or 0) == 0 or IsYours(id) or not MayBuy(client) then return end
     if buying and buying.item == id then return "Buying", false end
     if not HasQuote(id) then return "...", false end
     local quote = quotes[id]
     if quote.amount == 0 then return "None", not buying end
-    local high = Times(id) >= PRICEY
+    local high = Times(id, quote) >= PRICEY
     local text = ns.Coins(quote.total)
-    if agreed[id] then text = "Sure?" end
+    if agreed[id] == quote then text = "Sure?" end
     return text, not buying and quote.total <= GetMoney(), high
 end
 
--- Buys `id`, or the next item on the list without it.
-function Auction.Press(client, key, id)
+-- For a button that buys one more: whether it can be pressed, the price if known, whether that is
+-- high, and whether it was pressed once at a high price.
+function Auction.OneState(client, id)
+    local offer = wants[id] and not IsYours(id) and MayBuy(client) and HasQuote(id) and quotes[id].one
+    if not offer then return false end
+    return not buying and offer.total <= GetMoney(), offer.total, Times(id, offer) >= PRICEY, agreed[id] == offer
+end
+
+-- Buys `id`, or the next item on the list without it. With `one` a single one, whatever is short.
+function Auction.Press(client, key, id, one)
     if buying or not isOpen or not MayBuy(client) then return end
     if not id and not current then
         skipped[key] = nil
@@ -269,6 +298,8 @@ function Auction.Press(client, key, id)
     id = id or current
     if not wants[id] or not HasQuote(id) then return end
     local quote = quotes[id]
+    if one then quote = quote.one end
+    if not quote or not one and quote.wanted == 0 then return end
     message = nil
     if quote.amount == 0 or GetTime() - quote.at > FRESH then
         message = quote.amount > 0 and "That price was old. Checking again." or nil
@@ -276,8 +307,8 @@ function Auction.Press(client, key, id)
         return
     end
     if quote.total > GetMoney() then return end
-    if Times(id) >= PRICEY and not agreed[id] then
-        agreed[id] = true
+    if Times(id, quote) >= PRICEY and agreed[id] ~= quote then
+        agreed[id] = quote
         return
     end
     DropLookup()

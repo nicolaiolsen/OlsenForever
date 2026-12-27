@@ -4,7 +4,7 @@ Small addons for WoW Forever, with one shared settings window. This repo sits on
 
 - `OlsenForever`: the main addon. It holds the settings window (`/of`, `/olsen` or the minimap icon), the controls and sounds the modules share, and the third-party libraries. The modules don't load without it.
 - [`OlsenForeverBuffBack`](OlsenForeverBuffBack/README.md): shows who buffed you, with one click to buff them back (`/fbb`)
-- [`OlsenForeverConsumables`](OlsenForeverConsumables/README.md): a tab in the auction house that buys the consumables for your class and level, one per click
+- [`OlsenForeverConsumables`](OlsenForeverConsumables/README.md): a page in the auction house that buys the consumables for your class and level, one per click
 - [`OlsenForeverProfessions`](OlsenForeverProfessions/README.md): a step-by-step leveling guide for Blacksmithing, Engineering, Tailoring and Enchanting with a craft button (`/fpg`)
 - [`OlsenForeverSnackBar`](OlsenForeverSnackBar/README.md): the best food and drink in your bags as two buttons (`/snackbar`)
 - [`OlsenForeverWorldBuffs`](OlsenForeverWorldBuffs/README.md): sound and toast for world buffs and Well Fed (`/fwb`)
@@ -39,3 +39,4 @@ and its code calls `OlsenForever.RegisterModule` while loading. `OlsenForeverSna
 - `Window.lua`: the window, tabs, on/off switches and minimap icon
 - `Mail.lua`: the items the modules buy, and how many wait in the mailbox
 - `Auction.lua`: buying from the auction house, one module at a time
+- `AuctionTab.lua`, `AuctionTab.xml`: the Olsen Forever tab in the auction house. A module adds a page to it with `OlsenForever.AddAuctionPage`

@@ -3,11 +3,11 @@
 ## Notes: The settings window and minimap icon for the Olsen Forever addons. /of or the minimap icon to open.
 ## Author: Olsen Forever
 ## Category: Olsen Forever
-## Version: 1.3.1
+## Version: 1.4.0
 ## IconTexture: Interface\Icons\INV_Misc_Gear_01
 ## SavedVariables: OlsenForeverDB
 ## SavedVariablesPerCharacter: OlsenForeverCharDB
-## OptionalDeps: LibSharedMedia-3.0, SharedMedia, EllesmereUI
+## OptionalDeps: Auctionator, LibSharedMedia-3.0, SharedMedia, EllesmereUI
 
 Libs\LibStub\LibStub.lua
 Libs\CallbackHandler-1.0\CallbackHandler-1.0.lua
@@ -18,3 +18,5 @@ Widgets.lua
 Window.lua
 Mail.lua
 Auction.lua
+AuctionTab.lua
+AuctionTab.xml

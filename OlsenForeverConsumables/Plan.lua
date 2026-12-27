@@ -1,10 +1,12 @@
--- Works out what to have now, what comes up in your bracket (1-9, 10-19, 20-29, ...), and what
--- is left for Luxury and Other.
+-- Works out what to have now, what comes up in the next levels, how much is left after those,
+-- and what goes under Endgame and Other.
 local _, ns = ...
 
 local MAX_LEVEL = 60
-local TITLES = { food = "FOOD", elixir = "ELIXIRS", stone = "WEAPON", oil = "WEAPON", scroll = "STAFF",
+local AHEAD = 4 -- levels whose items "Coming up" lists; the later ones are summed up
+local TITLES = { food = "FOOD", elixir = "ELIXIRS", stone = "WEAPON", oil = "WEAPON", scroll = "WEAPON",
     healing = "POTIONS", mana = "POTIONS" }
+local ORDER = { "FOOD", "ELIXIRS", "WEAPON", "POTIONS" }
 
 -- Axes, swords, polearms, warglaives and daggers. Everything else takes weightstones.
 local SHARP = { [0] = true, [1] = true, [6] = true, [7] = true, [8] = true, [9] = true, [15] = true }
@@ -17,14 +19,9 @@ function ns.HasList()
 end
 
 local function Chain(name)
-    if name == "stone" or name == "heavyStone" then
+    if name == "stone" then
         local weapon = GetInventoryItemID("player", INVSLOT_MAINHAND or 16)
-        local sharp = SHARP[weapon and select(7, C_Item.GetItemInfoInstant(weapon))]
-        if name == "stone" then
-            name = sharp and "sharpStone" or "bluntStone"
-        else
-            name = sharp and "heavySharpStone" or "heavyBluntStone"
-        end
+        name = SHARP[weapon and select(7, C_Item.GetItemInfoInstant(weapon))] and "sharpStone" or "bluntStone"
     end
     return ns.CHAINS[name]
 end
@@ -73,10 +70,10 @@ local function IsDefault(name, level)
     return use ~= nil and level >= (use.from or 1) and level <= (use.to or MAX_LEVEL) and not Covered(name)
 end
 
-local function IsOnList(name, level)
+function ns.IsOnList(name)
     local choice = Choices()[name]
     if choice ~= nil then return choice end
-    return IsDefault(name, level)
+    return IsDefault(name, UnitLevel("player"))
 end
 
 -- Promotes a chain to your list, or demotes it to Other.
@@ -104,17 +101,18 @@ local function Stack(item)
     return C_Item.GetItemMaxStackSizeByID(item) or ns.KINDS[ns.KIND_OF[item]].stack
 end
 
--- Enough until the next version takes over, at most a full stack.
+-- Enough until the next version takes over, for at most the hours you set and at most a
+-- full stack.
 local function Estimate(item, level, untilLevel)
-    local amount = ns.AT_60
+    local hours = ns.char.hours
     if level < MAX_LEVEL then
-        local hours = HoursUntil(math.max(level, ns.LEVEL_OF[item]), untilLevel or MAX_LEVEL)
-        amount = math.max(math.ceil(hours * ns.KINDS[ns.KIND_OF[item]].perHour - 0.001), 1)
+        hours = math.min(hours, HoursUntil(math.max(level, ns.LEVEL_OF[item]), untilLevel or MAX_LEVEL))
     end
+    local amount = math.max(math.ceil(hours * ns.KINDS[ns.KIND_OF[item]].perHour - 0.001), 1)
     return math.min(amount, Stack(item))
 end
 
--- Changes how many of a row's item to keep, or in Luxury how many one click buys.
+-- Changes how many of a row's item to keep, or in Endgame how many one click buys.
 function ns.ChangeAmount(row, change)
     local store, least = ns.char.amounts, 0
     if row.batch then store, least = ns.char.batch, 1 end
@@ -124,38 +122,87 @@ end
 
 ---------------------------------------------------------------- The lists
 
--- What a chain has to offer at a level: best (for your list), regular (the best that is no
--- luxury), luxury, and coming (rows for the rest of the bracket). untilLevel is when the next
--- version takes over.
-local function Look(name, level, last)
+-- The scan's price of an item, nil if it was never seen for sale.
+local function Price(item)
+    return OlsenForever.Auction.ScanPrice(item)
+end
+
+-- Which rank of a chain you picked, or nil for the best one. Both kinds of weapon stones share
+-- the pick, by level.
+local function PickIndex(name, chain)
+    local pick = ns.char.picks[name]
+    for i, entry in ipairs(pick and chain or {}) do
+        if entry[1] == pick or entry[2] == ns.LEVEL_OF[pick] and name == "stone" then return i end
+    end
+end
+
+-- Picks a rank, nil for the best one.
+function ns.Pick(name, item)
+    ns.char.picks[name] = item
+end
+
+-- Whether the best rank can be this one: basic, and seen for sale (if any rank ever was).
+local function Suggests(chain)
+    local scanned = false
+    for _, entry in ipairs(chain) do scanned = scanned or Price(entry[1]) ~= nil end
+    return function(entry) return not entry[4] and (not scanned or Price(entry[1]) ~= nil) end
+end
+
+-- What a chain has to offer at a level: current (the row in use: your pick, or the best basic
+-- rank for sale), best (the same if it is on your list), and coming (rows for the later levels).
+-- untilLevel is when the next rank takes over. Coming rows with a tag are not going to be used
+-- by themselves: endgame ranks, those never for sale, and those above the one you picked.
+local function Look(name, level)
     local chain, use, choice = Chain(name), Listed(name) or {}, Choices()[name]
-    local onList, from, to = choice, 1, chain.to or MAX_LEVEL
+    local onList, from, to = choice, 1, MAX_LEVEL
     if choice == nil then
         onList, from = use[1] ~= nil and not Covered(name), use.from or 1
-        if level > (use.to or MAX_LEVEL) then onList = false else to = math.min(to, use.to or MAX_LEVEL) end
+        if level > (use.to or MAX_LEVEL) then onList = false else to = use.to or MAX_LEVEL end
     end
-    local look = { chain = chain, suits = use[1] ~= nil, coming = {} }
-    if level > (chain.to or MAX_LEVEL) then return look end
-    local previous -- the row the next version ends
-    for _, entry in ipairs(chain) do
-        local item, needs, luxury = entry[1], entry[2], entry[4]
-        if use.luxury and use.luxury[item] then luxury = true end
-        if use.on and use.on[item] then luxury = false end
-        if luxury then
-            if needs <= level then look.luxury = item end
-        else
-            if previous then previous.untilLevel = math.min(previous.untilLevel, needs) end
-            previous = { item = item, untilLevel = to < MAX_LEVEL and to + 1 or MAX_LEVEL }
-            if needs <= level then
-                look.current, look.luxury = previous, nil
-                if onList and needs >= from then look.best = previous end
-            elseif onList and needs >= from and needs <= math.min(last, to) then
-                previous.level = needs
-                tinsert(look.coming, previous)
-            end
+    local suggested, pick = Suggests(chain), PickIndex(name, chain)
+    local last = pick or #chain -- ranks after it are not used
+    local index, fallback
+    for i = 1, last do
+        if chain[i][2] <= level then
+            if i == pick or suggested(chain[i]) then index = i end
+            if not chain[i][4] then fallback = i end
         end
     end
-    if look.current then look.regular, look.untilLevel = look.current.item, look.current.untilLevel end
+    index = index or fallback
+
+    local function Row(i)
+        local ends = to < MAX_LEVEL and to + 1 or MAX_LEVEL
+        for j = i + 1, last do
+            if j == pick or suggested(chain[j]) then ends = math.min(ends, math.max(chain[j][2], chain[i][2])) end
+        end
+        return { item = chain[i][1], untilLevel = ends, chain = name, picked = pick ~= nil }
+    end
+    -- A cheaper rank that comes no earlier than a better one is only worth picking.
+    local function IsStep(i)
+        if i == pick then return true end
+        for j = i + 1, #chain do
+            if suggested(chain[j]) and chain[j][2] <= chain[i][2] then return false end
+        end
+        return true
+    end
+
+    local look = { name = name, chain = chain, suits = use[1] ~= nil, coming = {} }
+    if index then
+        look.current = Row(index)
+        if onList and (index == pick and level or chain[index][2]) >= from then look.best = look.current end
+    end
+    for i, entry in ipairs(onList and chain or {}) do
+        local needs = entry[2]
+        if needs > level and needs >= from and needs <= to and IsStep(i) then
+            local row = Row(i)
+            row.level = needs
+            if i ~= pick then
+                row.tag = entry[4] and "endgame" or i > last and "not picked" or not suggested(entry) and "none for sale" or nil
+            end
+            row.batch = row.tag ~= nil
+            tinsert(look.coming, row)
+        end
+    end
     return look
 end
 
@@ -178,26 +225,9 @@ local function Names()
 end
 
 local function LookAtAll(level)
-    local last = math.min(level - level % 10 + 9, MAX_LEVEL)
     local looks = {}
-    for _, name in ipairs(Names()) do tinsert(looks, Look(name, level, last)) end
-    return looks, last
-end
-
--- For the settings page: the types on your list and the others, as { name, label, item }.
--- `item` is the version for your level. Types with only luxuries can't be moved.
-function ns.Types()
-    local level, mine, others = UnitLevel("player"), {}, {}
-    for _, name in ipairs(Names()) do
-        local chain, item = Chain(name), nil
-        for _, entry in ipairs(chain) do
-            if not entry[4] and (not item or entry[2] <= level) then item = entry[1] end
-        end
-        if item and level <= (chain.to or MAX_LEVEL) then
-            tinsert(IsOnList(name, level) and mine or others, { name = name, label = chain.label, item = item })
-        end
-    end
-    return mine, others
+    for _, name in ipairs(Names()) do tinsert(looks, Look(name, level)) end
+    return looks
 end
 
 -- Adds a row to the group with that title.
@@ -209,42 +239,100 @@ local function Add(groups, byTitle, title, row)
     tinsert(byTitle[title].items, row)
 end
 
--- Your list by level: what to have now, then a group for each level left in the bracket that
--- brings something new.
-function ns.Groups(level)
-    local looks, last = LookAtAll(level)
-    local now, byLevel = { title = "NOW", items = {} }, {}
-    local seen = {} -- two chains can share an item
-    for _, look in ipairs(looks) do
-        if look.best and not seen[look.best.item] then
-            seen[look.best.item] = true
-            tinsert(now.items, look.best)
-        end
-        for _, row in ipairs(look.coming) do
-            if not seen[row.item] then
-                seen[row.item] = true
-                byLevel[row.level] = byLevel[row.level] or { title = "LEVEL " .. row.level, level = row.level, items = {} }
-                tinsert(byLevel[row.level].items, row)
+-- For the settings page: every type you can use, grouped by kind and always in the same order.
+-- A row is { name, label, item }, with the version for your level. Types with only endgame
+-- items are left out, as they can't be on the list.
+function ns.Types()
+    local level, groups, byTitle = UnitLevel("player"), {}, {}
+    for _, title in ipairs(ORDER) do
+        for _, name in ipairs(ns.ORDER) do
+            local chain, item = Chain(name), nil
+            for _, entry in ipairs(chain) do
+                if not entry[4] and (not item or entry[2] <= level) then item = entry[1] end
+            end
+            if item and TITLES[chain.kind] == title and CanUse(chain) then
+                Add(groups, byTitle, title, { name = name, label = chain.label, item = item })
             end
         end
-    end
-    local groups = { now }
-    for needs = level + 1, last do
-        if byLevel[needs] then tinsert(groups, byLevel[needs]) end
     end
     return groups
 end
 
--- The luxuries you can use, those that suit your focus first.
-function ns.Luxury(level)
+-- Whether a type has more than one rank to choose from.
+function ns.HasRanks(name)
+    return #Chain(name) > 1
+end
+
+-- All ranks of a type: { item, level, endgame, price, current, picked }. `current` is the one in
+-- use at your level.
+function ns.Ranks(name)
+    local chain = Chain(name)
+    local ranks = { label = chain.label }
+    local current, pick = Look(name, UnitLevel("player")).current, PickIndex(name, chain)
+    for i, entry in ipairs(chain) do
+        tinsert(ranks, { item = entry[1], level = entry[2], endgame = entry[4] == true, price = Price(entry[1]),
+            current = current ~= nil and current.item == entry[1], picked = i == pick })
+    end
+    return ranks
+end
+
+-- Your list: what to have now, what the next levels bring, and the levels after those as sums
+-- per bracket ({ bracket, first, last, rows }).
+function ns.Groups(level)
+    local now, soon, later = { title = "NOW", items = {} }, { items = {} }, { items = {}, sums = {} }
+    local seen, coming = {}, {} -- two chains can share an item
+    local function Take(list, row)
+        if seen[row.item] then return end
+        seen[row.item] = true
+        tinsert(list, row)
+    end
+    local looks = LookAtAll(level)
+    for _, look in ipairs(looks) do
+        if look.best then Take(now.items, look.best) end
+    end
+    for needs = level + 1, MAX_LEVEL do
+        for _, look in ipairs(looks) do
+            for _, row in ipairs(look.coming) do
+                if row.level == needs then Take(coming, row) end
+            end
+        end
+    end
+    local count, byBracket = 0, {}
+    for _, row in ipairs(coming) do
+        if row.level <= level + AHEAD then
+            tinsert(soon.items, row)
+        else
+            local bracket = math.floor(row.level / 10)
+            if not byBracket[bracket] then
+                byBracket[bracket] = { bracket = bracket, first = row.level, rows = {} }
+                tinsert(later.sums, byBracket[bracket])
+            end
+            byBracket[bracket].last = row.level
+            tinsert(byBracket[bracket].rows, row)
+            count = count + 1
+        end
+    end
+    soon.title = ("NEXT %d LEVELS (%d)"):format(AHEAD, #soon.items)
+    later.title = ("LATER LEVELS (%d)"):format(count)
+    local groups = { now }
+    if level < MAX_LEVEL then tinsert(groups, soon) end
+    if count > 0 then tinsert(groups, later) end
+    return groups
+end
+
+-- The endgame items your class can use, those that suit your focus first. The ones above your
+-- level have it in front. What you picked for your list is left out.
+function ns.Endgame(level)
     local groups, titles, side = {}, {}, ns.Focus().side
     local looks = LookAtAll(level)
     for pass = 1, 2 do
         for _, look in ipairs(looks) do
             local fits = look.suits or not look.chain.side or look.chain.side == side
-            if look.luxury and fits == (pass == 1) then
-                Add(groups, titles, pass == 1 and "FOR YOUR BUILD" or "FOR OTHER BUILDS",
-                    { item = look.luxury, batch = true })
+            for _, entry in ipairs(fits == (pass == 1) and look.chain or {}) do
+                if entry[4] and not (look.current and look.current.item == entry[1]) then
+                    Add(groups, titles, pass == 1 and "FOR YOUR BUILD" or "FOR OTHER BUILDS",
+                        { item = entry[1], level = entry[2] > level and entry[2] or nil, batch = true })
+                end
             end
         end
     end
@@ -254,9 +342,9 @@ end
 -- The best version of everything that is not on your list, by kind.
 function ns.Other(level)
     local groups, titles = {}, {}
-    for _, look in ipairs((LookAtAll(level))) do
-        if look.regular and not look.best then
-            Add(groups, titles, TITLES[look.chain.kind], { item = look.regular, untilLevel = look.untilLevel })
+    for _, look in ipairs(LookAtAll(level)) do
+        if look.current and not look.best then
+            Add(groups, titles, TITLES[look.chain.kind], look.current)
         end
     end
     -- An item two chains share is shown once.
@@ -278,28 +366,44 @@ function ns.Other(level)
 end
 
 -- Fills in a row: auto (the estimate), need, bags, mail, short. Buy all leaves extra rows
--- (Luxury, Other) alone. A batch row (Luxury) buys its amount whatever you have.
+-- (everything but Now) alone. A batch row (Endgame and tagged ones) buys its amount whatever you have.
 local function Count(row, level, extra)
     local item = row.item
-    row.extra = extra
+    row.extra, row.one = extra, true
     row.auto = row.batch and 1 or Estimate(item, level, row.untilLevel)
     row.need = math.min((row.batch and ns.char.batch or ns.char.amounts)[item] or row.auto, Stack(item))
     row.bags, row.mail = C_Item.GetItemCount(item) or 0, OlsenForever.Mail.Amount(item)
     row.short = row.batch and row.need or math.max(row.need - row.bags - row.mail, 0)
 end
 
+-- What the missing items of a later bracket cost by the last scan, without the tagged ones and
+-- those never seen.
+local function SumUp(sum, level)
+    sum.cost = 0
+    for _, row in ipairs(sum.rows) do
+        Count(row, level, true)
+        if not row.tag then sum.cost = sum.cost + row.short * (Price(row.item) or 0) end
+    end
+end
+
 -- What to have now, the groups for the right side, and all rows in the order to buy and price
--- them. `view` is "coming", "luxury" or "other".
-function ns.Lists(view)
+-- them. `view` is "coming", "endgame" or "other". `open` has the later brackets that are
+-- unfolded; only their items need a price.
+function ns.Lists(view, open)
     local level = UnitLevel("player")
     local mine, all = ns.Groups(level), {}
     local now, side = tremove(mine, 1), mine
     for _, row in ipairs(now.items) do Count(row, level) tinsert(all, row) end
     for _, group in ipairs(mine) do
-        for _, row in ipairs(group.items) do Count(row, level) tinsert(all, row) end
+        for _, row in ipairs(group.items) do Count(row, level, true) tinsert(all, row) end
+        for _, sum in ipairs(group.sums or {}) do
+            SumUp(sum, level)
+            sum.open = view == "coming" and open ~= nil and open[sum.bracket] == true
+            for _, row in ipairs(sum.open and sum.rows or {}) do tinsert(all, row) end
+        end
     end
-    if view == "luxury" or view == "other" then
-        side = view == "luxury" and ns.Luxury(level) or ns.Other(level)
+    if view == "endgame" or view == "other" then
+        side = view == "endgame" and ns.Endgame(level) or ns.Other(level)
         for _, group in ipairs(side) do
             for _, row in ipairs(group.items) do Count(row, level, true) tinsert(all, row) end
         end

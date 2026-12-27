@@ -10,6 +10,7 @@ ns.PAGE_WIDTH = 372
 OlsenForever.UI = ns -- for modules with a window of their own
 
 local FIELD = { 19 / 255, 19 / 255, 21 / 255, 1 }
+local LIT = { 52 / 255, 52 / 255, 58 / 255, 1 }
 local AES_FONT = "Interface\\AddOns\\atrocityEssentials\\Media\\Fonts\\Expressway.TTF"
 local ROW = 32
 
@@ -61,13 +62,28 @@ end
 function ns.CreateButton(parent, width, label, onClick)
     local button = CreateFrame("Button", nil, parent)
     button:SetSize(width, 24)
-    ns.Box(button, FIELD)
+    button.fill = ns.Box(button, FIELD)
     ns.HoverWash(button)
     button.label = ns.Text(button, 12, ns.TEXT)
     button.label:SetPoint("CENTER")
     button.label:SetText(label)
     button:SetScript("OnClick", onClick)
     return button
+end
+
+-- Marks the chosen one in a row of buttons: brighter, with a line under it.
+function ns.SetLit(button, on)
+    if not button.line then
+        button.line = button:CreateTexture(nil, "ARTWORK")
+        button.line:SetPoint("BOTTOMLEFT", 1, 1)
+        button.line:SetPoint("BOTTOMRIGHT", -1, 1)
+        button.line:SetHeight(2)
+    end
+    button.line:SetColorTexture(ns.ACCENT[1], ns.ACCENT[2], ns.ACCENT[3], 1)
+    button.line:SetShown(on)
+    local fill, text = on and LIT or FIELD, on and ns.TEXT or ns.SOFT
+    button.fill:SetColorTexture(fill[1], fill[2], fill[3], 1)
+    button.label:SetTextColor(text[1], text[2], text[3])
 end
 
 -- setup(root) fills the menu, as with the game's own dropdowns.
@@ -159,8 +175,9 @@ function Row:AddMenu(setup)
     return self
 end
 
--- Value box, minus, track and plus. Whole numbers of pixels.
-function Row:AddSlider(db, key, low, high, changed)
+-- Value box, minus, track and plus. Whole numbers, of pixels unless another unit is given.
+function Row:AddSlider(db, key, low, high, changed, unit)
+    unit = unit or "px"
     local slider = CreateFrame("Slider", nil, self)
     local accent = ns.ACCENT
 
@@ -213,13 +230,13 @@ function Row:AddSlider(db, key, low, high, changed)
 
     local function Refresh()
         slider:SetValue(db[key])
-        value:SetText(db[key] .. " px")
+        value:SetText(db[key] .. " " .. unit)
     end
     slider:SetScript("OnValueChanged", function(_, v)
         v = math.floor(v + 0.5)
         if v == db[key] then return end
         db[key] = v
-        value:SetText(v .. " px")
+        value:SetText(v .. " " .. unit)
         if changed then changed() end
     end)
     slider:SetScript("OnMouseWheel", function(_, delta) slider:SetValue(db[key] + delta) end)

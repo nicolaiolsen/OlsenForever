@@ -1,26 +1,50 @@
--- The Consumables tab in the Olsen Forever window, startup, and the tab in the auction house.
+-- The Consumables tab in the Olsen Forever window, startup, and the page in the auction house.
 local ADDON, ns = ...
 local UI = OlsenForever.UI
 
-local ROW, HEIGHT, GAP = 22, 330, 20 -- of the two lists of types
+local ROW, HEIGHT = 24, 400 -- of the list of types
 
 ---------------------------------------------------------------- Settings
 
--- A type of consumable, with an arrow to the other list. The whole line is the button.
-local function CreateType(column, onList)
-    local row = CreateFrame("Button", nil, column.page)
-    row:SetHeight(ROW)
-    UI.HoverWash(row)
-    local arrow = UI.Text(row, 13, UI.ACCENT)
-    arrow:SetPoint(onList and "RIGHT" or "LEFT", onList and -4 or 4, 0)
-    arrow:SetText(onList and ">" or "<")
-    row.label = UI.Text(row, 12, UI.TEXT)
-    row.label:SetPoint("LEFT", onList and 4 or 20, 0)
-    row:SetScript("OnClick", function()
-        ns.Move(row.name, not onList)
-        column.refresh()
+-- A "?" that lists all ranks of the row's type, the one in use in the accent color.
+local function CreateHelp(row)
+    local help = CreateFrame("Button", nil, row)
+    help:SetSize(20, 20)
+    UI.HoverWash(help)
+    local mark = UI.Text(help, 13, UI.SOFT)
+    mark:SetPoint("CENTER")
+    mark:SetText("?")
+    help:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText(row.label:GetText())
+        for _, rank in ipairs(ns.Ranks(row.name)) do
+            local color = rank.current and UI.ACCENT or rank.endgame and UI.SOFT or UI.TEXT
+            local text = ("|T%s:14|t %s%s"):format(C_Item.GetItemIconByID(rank.item) or 134400,
+                ns.NAMES[rank.item], rank.current and " (now)" or rank.endgame and " (endgame)" or "")
+            local price = rank.price and UI.Coins(rank.price) or "never seen for sale"
+            GameTooltip:AddDoubleLine(text, ("Level %d, %s"):format(rank.level, price), color[1], color[2], color[3],
+                color[1], color[2], color[3])
+        end
+        GameTooltip:Show()
+    end)
+    help:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    return help
+end
+
+-- A type of consumable, with a switch that puts it on your list.
+local function CreateType(list)
+    local row = CreateFrame("Frame", nil, list.sheet)
+    row:SetSize(UI.PAGE_WIDTH, ROW)
+    row.label = UI.Text(row, 13, UI.TEXT)
+    row.label:SetPoint("LEFT", 10, 0)
+    row.switch = UI.CreateSwitch(row, function() return row.name ~= nil and ns.IsOnList(row.name) end, function()
+        ns.Move(row.name, not ns.IsOnList(row.name))
         ns.Refresh()
     end)
+    row.switch:SetPoint("RIGHT", -4, 0)
+    row.help = CreateHelp(row)
+    row.help:SetPoint("RIGHT", row.switch, "LEFT", -10, 0)
+    row:EnableMouse(true)
     row:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         GameTooltip:SetItemByID(self.item) -- the one for your level
@@ -30,21 +54,33 @@ local function CreateType(column, onList)
     return row
 end
 
-local function FillTypes(column, types, onList)
-    column.page:SetWidth(column.width)
-    for i, entry in ipairs(types) do
-        column.rows[i] = column.rows[i] or CreateType(column, onList)
-        local row = column.rows[i]
-        row.name, row.item = entry.name, entry.item
-        row.label:SetText(entry.label)
-        row:SetPoint("TOPLEFT", 0, -(i - 1) * ROW)
-        row:SetWidth(column.width)
-        row:Show()
+local function FillTypes(list)
+    local groups, y, used = ns.Types(), 0, 0
+    for i, group in ipairs(groups) do
+        list.headers[i] = list.headers[i] or UI.Text(list.sheet, 12, UI.SOFT)
+        local header = list.headers[i]
+        header:SetPoint("TOPLEFT", 0, -y - 5)
+        header:SetText(group.title)
+        header:Show()
+        y = y + ROW
+        for _, entry in ipairs(group.items) do
+            used = used + 1
+            list.rows[used] = list.rows[used] or CreateType(list)
+            local row = list.rows[used]
+            row.name, row.item = entry.name, entry.item
+            row.label:SetText(entry.label)
+            row.switch.Paint()
+            row:SetPoint("TOPLEFT", 0, -y)
+            row:Show()
+            y = y + ROW
+        end
+        y = y + 6
     end
-    for i = #types + 1, #column.rows do column.rows[i]:Hide() end
-    column.content = #types * ROW
-    column.page:SetHeight(math.max(column.content, 1))
-    column:Scroll(column.offset)
+    for i = #groups + 1, #list.headers do list.headers[i]:Hide() end
+    for i = used + 1, #list.rows do list.rows[i]:Hide() end
+    list.content = y
+    list.sheet:SetSize(UI.PAGE_WIDTH, math.max(y, 1))
+    list:Scroll(list.offset)
 end
 
 local function AddFocus(page)
@@ -60,8 +96,7 @@ local function AddFocus(page)
         end)
         button:SetPoint("TOPLEFT", (i - 1) * 128, -page.height)
         tinsert(page.refreshers, function()
-            local color = ns.Focus() == focus and UI.ACCENT or UI.SOFT
-            button.label:SetTextColor(color[1], color[2], color[3])
+            UI.SetLit(button, ns.Focus() == focus)
         end)
     end
     page.height = page.height + 28
@@ -69,23 +104,11 @@ end
 
 local function AddTypes(page)
     page:AddHeader("On your list")
-    local width = (UI.PAGE_WIDTH - GAP) / 2
-    local title = UI.Text(page, 13, UI.ACCENT)
-    title:SetPoint("TOPLEFT", width + GAP, -page.height + 18) -- beside the header
-    title:SetText("Other")
-    local mine, others = ns.CreateColumn(page), ns.CreateColumn(page)
-    for i, column in ipairs({ mine, others }) do
-        column.width = width
-        column:SetSize(width, HEIGHT)
-        column:SetPoint("TOPLEFT", (i - 1) * (width + GAP), -page.height)
-        column.refresh = function() page:Refresh() end
-    end
+    local list = ns.CreateColumn(page)
+    list:SetSize(UI.PAGE_WIDTH, HEIGHT)
+    list:SetPoint("TOPLEFT", 0, -page.height)
     page.height = page.height + HEIGHT
-    tinsert(page.refreshers, function()
-        local listed, rest = ns.Types()
-        FillTypes(mine, listed, true)
-        FillTypes(others, rest, false)
-    end)
+    tinsert(page.refreshers, function() FillTypes(list) end)
 end
 
 OlsenForever.RegisterModule(ADDON, {
@@ -95,9 +118,11 @@ OlsenForever.RegisterModule(ADDON, {
             return
         end
         AddFocus(page)
+        page:AddRow("Buy for at most"):AddSlider(ns.char, "hours", 1, 40, ns.Refresh, "hours")
         AddTypes(page)
         page:AddButtons({ "Reset lists", function()
             wipe(ns.char.lists)
+            wipe(ns.char.picks)
             ns.Refresh()
         end }, { "Reset amounts", function()
             wipe(ns.char.amounts)
@@ -109,16 +134,7 @@ OlsenForever.RegisterModule(ADDON, {
 
 ---------------------------------------------------------------- Startup
 
-if ns.HasList() then
-    Auctionator.Tabs.Register({
-        name = "OlsenForeverConsumables",
-        textLabel = "Consumables",
-        tabTemplate = "OlsenForeverConsumablesTabTemplate",
-        tabHeader = "Consumables",
-        tabFrameName = "OlsenForeverConsumablesFrame",
-        tabOrder = 5, -- after Auctionator's own
-    })
-end
+if ns.HasList() then OlsenForever.AddAuctionPage("Consumables", ns.BuildPage) end
 
 local login = CreateFrame("Frame")
 login:RegisterEvent("PLAYER_LOGIN")
@@ -126,8 +142,10 @@ login:SetScript("OnEvent", function()
     OlsenForeverConsumablesCharDB = OlsenForeverConsumablesCharDB or {}
     ns.char = OlsenForeverConsumablesCharDB
     ns.char.amounts = ns.char.amounts or {} -- item = how many to keep, where you changed it
-    ns.char.batch = ns.char.batch or {} -- item = how many a click in Luxury buys, likewise
+    ns.char.batch = ns.char.batch or {} -- item = how many a click in Endgame buys, likewise
     ns.char.lists = ns.char.lists or {} -- the types you moved, for each focus: name = true (your list) or false
+    ns.char.picks = ns.char.picks or {} -- type = the rank you picked over the best one
+    ns.char.hours = ns.char.hours or ns.MOST_HOURS -- of play to buy for at most
     -- ns.char.focus is the focus you chose
     ns.char.pricey, ns.char.added = nil, nil -- from older versions
     OlsenForever.OnTrade(ns.Refresh)
