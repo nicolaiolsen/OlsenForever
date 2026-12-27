@@ -4,7 +4,8 @@
 --
 -- Only one purchase can run at a time, so the modules share this. Each passes a `client`,
 -- { name, onBought(key, item, amount), buyText }, and a `key` for the list, which keeps what was
--- skipped. A list holds { item, short, vendor } in the order to buy; vendor items are left alone.
+-- skipped. A list holds { item, short, vendor, extra } in the order to buy. Vendor items are left
+-- alone; extra ones are bought only by their own button, never by the one that goes down the list.
 local _, ns = ...
 
 local Auction = {}
@@ -150,7 +151,7 @@ function Auction.Update(client, key, list, all)
     for _, entry in ipairs(list) do
         if entry.short > 0 and not entry.vendor then
             wants[entry.item] = entry.short
-            if not current and not Auction.IsSkipped(key, entry.item) then current = entry.item end
+            if not current and not entry.extra and not Auction.IsSkipped(key, entry.item) then current = entry.item end
         end
     end
 
@@ -208,7 +209,7 @@ end
 function Auction.Left(key, list)
     local count, cost = 0, 0
     for _, entry in ipairs(list) do
-        if entry.short > 0 and not entry.vendor and not Auction.IsSkipped(key, entry.item) then
+        if entry.short > 0 and not entry.vendor and not entry.extra and not Auction.IsSkipped(key, entry.item) then
             local quote = quotes[entry.item]
             local each = quote and quote.amount > 0 and quote.total / quote.amount or Auction.ScanPrice(entry.item) or 0
             count, cost = count + 1, cost + each * entry.short
@@ -225,8 +226,8 @@ function Auction.State(client, key)
     if buying then return "Buying " .. names[buying.item], false end
     if not MayBuy(client) then return "Busy with " .. holder.name, false end
     if not current then
-        if skipped[key] then return "Back to what you skipped", true end
-        return
+        if skipped[key] then return "Back to what you skipped", true, message end
+        return nil, false, message
     end
     local name = names[current]
     if IsYours(current) then
