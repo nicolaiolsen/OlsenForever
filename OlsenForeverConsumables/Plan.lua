@@ -23,6 +23,14 @@ local function Chain(name)
     return ns.CHAINS[name == "stone" and StoneChain() or name]
 end
 
+-- Whether you know a spell that does the chain's job.
+local function Covered(name)
+    for _, spell in ipairs(ns.COVERED[class] and ns.COVERED[class][name] or {}) do
+        if C_SpellBook.IsSpellKnown(spell) then return true end
+    end
+    return false
+end
+
 ---------------------------------------------------------------- Your choices
 
 function ns.Amount(item)
@@ -58,9 +66,10 @@ function ns.Groups(level)
     local now, byLevel = { items = {} }, {}
     for _, name in ipairs(ns.CLASSES[class] or {}) do
         local best
+        local covered = Covered(name)
         for _, entry in ipairs(Chain(name)) do
             local item, needs = entry[1], entry[2]
-            if not entry[4] or ns.char.pricey[item] then
+            if ns.char.pricey[item] or not (entry[4] or covered) then
                 if needs <= level then
                     best = item
                 elseif needs <= last then

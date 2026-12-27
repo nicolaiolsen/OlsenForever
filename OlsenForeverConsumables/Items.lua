@@ -5,16 +5,16 @@ local _, ns = ...
 -- How many to keep, by kind. Each item's amount can be changed in the tab.
 ns.AMOUNTS = { elixir = 5, food = 5, stone = 5, scroll = 5, oil = 2, healing = 3, mana = 5 }
 
--- Items that replace each other, weakest first: { item, level, name, pricey }. Pricey ones are
--- off until you switch them on; until then the one before stays in use.
+-- Items that replace each other, weakest first: { item, level, name, pricey }. Pricey ones, and
+-- ones the auction house never has, are off until you switch them on; until then the one before
+-- stays in use.
 ns.CHAINS = {
     meleeFood = { kind = "food",
         { 787, 1, "Slitherskin Mackerel" }, { 4592, 5, "Longjaw Mud Snapper" },
-        { 8364, 25, "Mithril Head Trout" }, { 13927, 35, "Cooked Glossy Mightfish" },
-        { 250071, 45, "Steaming Stag Steak" } },
+        { 8364, 25, "Mithril Head Trout" }, { 13932, 35, "Poached Sunscale Salmon" } },
     casterFood = { kind = "food",
         { 6888, 1, "Herb Baked Egg" }, { 5095, 5, "Rainbow Fin Albacore" }, { 21072, 10, "Smoked Sagefish" },
-        { 274971, 25, "Briny Seafood Stew" }, { 13933, 45, "Lobster Stew" } },
+        { 274971, 25, "Briny Seafood Stew" }, { 6887, 35, "Spotted Yellowtail" }, { 13933, 45, "Lobster Stew" } },
     force = { kind = "elixir", { 247755, 1, "Elixir of Minor Force" } },
     strength = { kind = "elixir",
         { 2454, 4, "Elixir of Minor Strength" }, { 3391, 20, "Elixir of Ogre Strength" },
@@ -41,10 +41,10 @@ ns.CHAINS = {
         { 8951, 29, "Elixir of Defense" }, { 13445, 43, "Elixir of Greater Defense" } },
     mageblood = { kind = "elixir",
         { 250339, 5, "Minor Mageblood Elixir" }, { 250340, 25, "Lesser Mageblood Elixir" },
-        { 20007, 40, "Mageblood Elixir" }, { 250341, 55, "Greater Mageblood Elixir", true } },
+        { 20007, 40, "Mageblood Elixir", true }, { 250341, 55, "Greater Mageblood Elixir", true } },
     trollsBlood = { kind = "elixir",
         { 3382, 6, "Minor Troll's Blood Elixir" }, { 3388, 15, "Lesser Troll's Blood Elixir" },
-        { 3826, 26, "Troll's Blood Elixir" }, { 20004, 53, "Major Troll's Blood Elixir" } },
+        { 3826, 26, "Troll's Blood Elixir" }, { 20004, 53, "Major Troll's Blood Elixir", true } },
     sharpStone = { kind = "stone",
         { 2863, 5, "Coarse Sharpening Stone" }, { 2871, 15, "Heavy Sharpening Stone" },
         { 7964, 25, "Solid Sharpening Stone" }, { 12404, 35, "Dense Sharpening Stone" },
@@ -54,9 +54,11 @@ ns.CHAINS = {
         { 7965, 25, "Solid Weightstone" }, { 12643, 35, "Dense Weightstone" },
         { 18262, 50, "Elemental Sharpening Stone", true } },
     wizardOil = { kind = "oil",
-        { 20744, 5, "Minor Wizard Oil" }, { 20746, 30, "Lesser Wizard Oil" }, { 20750, 40, "Wizard Oil" } },
+        { 20744, 5, "Minor Wizard Oil" }, { 20746, 30, "Lesser Wizard Oil" }, { 20750, 40, "Wizard Oil" },
+        { 20749, 45, "Brilliant Wizard Oil", true } },
     staffScroll = { kind = "scroll",
-        { 274947, 5, "Scroll of Imbue Lesser Flame" }, { 277485, 16, "Scroll of Imbue Frost" } },
+        { 274947, 5, "Scroll of Imbue Lesser Flame" }, { 277485, 16, "Scroll of Imbue Frost" },
+        { 277501, 46, "Scroll of Imbue Greater Frost" } },
     healing = { kind = "healing",
         { 858, 3, "Lesser Healing Potion" }, { 929, 12, "Healing Potion" }, { 1710, 21, "Greater Healing Potion" },
         { 3928, 35, "Superior Healing Potion" }, { 13446, 45, "Major Healing Potion" } },
@@ -79,6 +81,11 @@ ns.CLASSES = {
         "wizardOil", "healing", "mana" },
     PRIEST = { "casterFood", "spellPower", "intellect", "spirit", "defense", "mageblood", "trollsBlood",
         "wizardOil", "healing", "mana" },
+}
+
+-- Class spells that make a chain pointless, as the buffs don't stack: Divine Spirit, all ranks.
+ns.COVERED = {
+    PRIEST = { spirit = { 14752, 14818, 14819, 27841 } },
 }
 
 ns.NAMES, ns.DEFAULTS = {}, {} -- by item: its name, and how many to keep

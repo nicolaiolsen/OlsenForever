@@ -10,7 +10,8 @@ A tab in the auction house, next to Auctionator's, with the consumables for your
 - If a price is 1.5 times your last Auctionator scan or more, its text is yellow and the button wants a second click.
 - Wizard oils do not stack, so they are bought one per click.
 - Weapon stones follow the weapon you hold: sharpening stones for blades and axes, weightstones for the rest.
-- Pricey items (such as Elixir of Brute Force or Major Mana Potion) are off until you switch them on in the Olsen Forever window (`/of`). Until then the one before stays on the list.
+- Pricey items (such as Elixir of Brute Force or Major Mana Potion) are off until you switch them on in the Olsen Forever window (`/of`). Until then the one before stays on the list. The same goes for items the auction house never seems to have: Mageblood Elixir, Major Troll's Blood Elixir and Brilliant Wizard Oil.
+- A priest who knows Divine Spirit gets no Spirit elixirs, as they do not stack.
 
 Lists: Enhancement Shaman, Feral Druid, Retribution Paladin, Mage and Priest. Amounts and settings are kept per character. Needs Auctionator.
 
