@@ -40,3 +40,4 @@ and its code calls `OlsenForever.RegisterModule` while loading. `OlsenForeverSna
 - `Mail.lua`: the items the modules buy, and how many wait in the mailbox
 - `Auction.lua`: buying from the auction house, one module at a time
 - `AuctionTab.lua`, `AuctionTab.xml`: the Olsen Forever tab in the auction house. A module adds a page to it with `OlsenForever.AddAuctionPage`
+- `GuideArrow.lua`: a button on the RestedXP window of atrocityEssentials that shows or hides the waypoint arrow. It hooks into both addons and changes neither
