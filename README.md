@@ -3,7 +3,7 @@
 Small addons for WoW Forever, with one shared settings window. This repo sits on the game's AddOns folder and ignores every other addon in it.
 
 - `OlsenForever`: the main addon. It holds the settings window (`/of`, `/olsen` or the minimap icon), the controls and sounds the modules share, and the third-party libraries. The modules don't load without it.
-- [`OlsenForeverBuffBack`](OlsenForeverBuffBack/README.md): shows who buffed you, with one click to buff them back (`/fbb`)
+- [`OlsenForeverBuffBack`](OlsenForeverBuffBack/README.md): shows who buffed you, with a button for each buff you can give back (`/fbb`)
 - [`OlsenForeverConsumables`](OlsenForeverConsumables/README.md): a page in the auction house that buys the consumables for your class and level, one per click
 - [`OlsenForeverGear`](OlsenForeverGear/README.md): a page in the auction house that finds better armor for levels 10-49, with a buy button for each piece
 - [`OlsenForeverProfessions`](OlsenForeverProfessions/README.md): a step-by-step leveling guide for Blacksmithing, Engineering, Tailoring and Enchanting with a craft button (`/fpg`)

@@ -1,10 +1,12 @@
--- The toasts: who buffed you, with a button to buff them back and one to thank them.
+-- The toasts: who buffed you, with a button for each buff you can give back and one to thank them.
 -- The buttons are secure, so nothing here may run in combat; toasts close as it starts.
 local _, ns = ...
 
 local MAX_TOASTS = 3
-local WIDTH, HEIGHT, SPACING = 300, 36, 3
-local ACTION_ICON, TEXT_GAP = 26, 6
+local WIDTH, HEIGHT, SPACING = 300, 36, 3 -- the width with one buff icon or none
+local ACTION_ICON, ICON_STEP, TEXT_GAP = 26, 30, 6
+local CHECK_EVERY = 0.5 -- seconds between looks at which buffs they have
+local ARROW = "Interface\\AddOns\\OlsenForever\\Media\\arrow.tga" -- white, points to the top right
 local TIMER = 2 -- height in screen pixels
 local FILL = { 8 / 255, 8 / 255, 10 / 255 }
 local SLIDE, FADE_IN, FADE_OUT = 24, 0.25, 0.6
@@ -15,6 +17,10 @@ local anchor, mover
 local toasts = {}
 
 ---------------------------------------------------------------- Position
+
+local function Width()
+    return WIDTH + ICON_STEP * math.max(#ns.OfferedBuffs() - 1, 0)
+end
 
 local function PlaceAnchor()
     anchor:ClearAllPoints()
@@ -73,6 +79,7 @@ function ns.SetMoving(on)
     end
     if on then
         ns.HideToasts()
+        mover:SetWidth(Width())
         mover:ClearAllPoints()
         mover:SetPoint("TOPLEFT", UIParent, "CENTER", ns.db.x, ns.db.y)
     end
@@ -115,6 +122,8 @@ end
 -- Counts down, and waits while the mouse is on the toast.
 local function OnUpdate(toast, elapsed)
     if toast.closing then return end
+    toast.wait = toast.wait - elapsed
+    if toast.wait <= 0 then ns.PaintBuffs(toast) end
     if toast:IsMouseOver() then
         if toast.fade:IsPlaying() then
             toast.fade:Stop()
@@ -201,7 +210,7 @@ local function CreateButton(toast, getAction, tooltip)
 
     button:SetScript("PreClick", function(self, mouse)
         if InCombatLockdown() or mouse ~= "LeftButton" then return end
-        local action = getAction(toast)
+        local action = getAction(toast, self)
         self:SetAttribute("*macrotext1", action and ns.TargetMacro(toast.name, toast.guid, action) or "")
     end)
     button:SetScript("PostClick", function(_, mouse)
@@ -214,7 +223,7 @@ local function CreateButton(toast, getAction, tooltip)
     end)
     button:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_TOP")
-        GameTooltip:SetText(tooltip(toast))
+        GameTooltip:SetText(tooltip(toast, self))
         GameTooltip:AddLine("Right-click to dismiss", 0.7, 0.7, 0.7)
         GameTooltip:Show()
     end)
@@ -222,20 +231,51 @@ local function CreateButton(toast, getAction, tooltip)
     return button
 end
 
-local function CastAction(toast)
-    local ranks = ns.ReturnBuff()
+-- The buff a button gives: an icon's own, or your default for the name.
+local function BuffOf(button)
+    return button.ranks or ns.ReturnBuff()
+end
+
+local function CastAction(toast, button)
+    local ranks = BuffOf(button)
     if not ranks then return nil end
-    toast.castName, toast.castTime = C_Spell.GetSpellName(ranks[1]), GetTime()
+    toast.castRanks, toast.castTime = ranks, GetTime()
     return "/cast [help] " .. ns.CastText(ranks, toast.level)
 end
 
-local function CastTooltip(toast)
-    local ranks = ns.ReturnBuff()
+-- What is known about a buff on them: "given" by you just now, "better" if a higher rank than yours
+-- is up, "refused" if the game said so, "has" with the seconds left, "none", or "unknown".
+local function BuffState(toast, ranks)
+    if ns.DidRecently(toast.name, ranks[1]) then return "given" end
+    if toast.refused[ranks[1]] then return "refused" end
+    local unit = ns.ReadableUnit(toast.guid)
+    if not unit then return "unknown" end
+    toast.level = toast.level or ns.Plain(UnitLevel(unit))
+    local has, rank, ends = ns.ReadBuff(unit, ranks)
+    if has == nil then return "unknown" end
+    if not has then return "none" end
+    if rank and rank > (ns.CastRank(ranks, toast.level) or 0) then return "better" end
+    return "has", ends and ends > 0 and ends - GetTime() or nil
+end
+
+local function Minutes(seconds)
+    return math.max(math.ceil(seconds / 60), 1) .. "m"
+end
+
+local function CastTooltip(toast, button)
+    local ranks = BuffOf(button)
     if not ranks then return "No buff to give back" end
-    if ns.DidRecently(toast.name, "buffed") then
-        return "You just buffed " .. toast.name .. ". Click to cast " .. C_Spell.GetSpellName(ranks[1]) .. " anyway"
+    local spell = C_Spell.GetSpellName(ranks[1])
+    local state, left = BuffState(toast, ranks)
+    if state == "given" then
+        return "You just buffed " .. toast.name .. ". Click to cast " .. spell .. " anyway"
     end
-    return "Cast " .. C_Spell.GetSpellName(ranks[1]) .. " on " .. toast.name
+    local text = "Cast " .. spell .. " on " .. toast.name
+    if state == "better" then return text .. "\nAlready has a higher rank" end
+    if state == "refused" then return text .. "\nAlready has something stronger" end
+    if state == "has" then return text .. "\nHas it" .. (left and ", " .. Minutes(left) .. " left" or "") end
+    if state == "unknown" then return text .. "\nCouldn't check what they have" end
+    return text
 end
 
 -- Greyed out with a check if you thanked them recently.
@@ -265,6 +305,71 @@ local function CreateCheck(button, icon)
     check:SetPoint("CENTER", icon.back)
     check:SetTexture("Interface\\RaidFrame\\ReadyCheck-Ready")
     return check
+end
+
+-- A small red arrow up, with a dark one behind it so it shows on any icon.
+local function CreateArrow(button, icon)
+    local lines = {}
+    for i, size in ipairs({ 20, 14 }) do
+        local line = button:CreateTexture(nil, "OVERLAY", nil, i)
+        line:SetSize(size, size)
+        line:SetPoint("CENTER", icon.back)
+        line:SetTexture(ARROW)
+        line:SetRotation(math.pi / 4)
+        local red = i == 2
+        line:SetVertexColor(red and 1 or 0, red and 0.25 or 0, red and 0.2 or 0, 1)
+        lines[i] = line
+    end
+    return lines
+end
+
+-- The button for one buff, counted from the left.
+local function CreateBuffButton(toast, number)
+    local button = CreateButton(toast, CastAction, CastTooltip)
+    button:SetSize(ICON_STEP, HEIGHT)
+    button.icon = CreateIcon(button, ACTION_ICON)
+    button.icon.back:SetPoint("CENTER", 0, toast.lift)
+    button.check = CreateCheck(button, button.icon)
+    button.arrow = CreateArrow(button, button.icon)
+    button.time = CreateText(button, 9)
+    button.time:SetPoint("BOTTOM", button.icon.back, "BOTTOM", 0, 1)
+    toast.buffButtons[number] = button
+    return button
+end
+
+-- One button for each buff you can give, and a toast wide enough for them.
+local function Arrange(toast)
+    local offered = ns.OfferedBuffs()
+    toast:SetWidth(Width())
+    toast.timerWidth = Width() - HEIGHT - toast.px
+    for i, ranks in ipairs(offered) do
+        local button = toast.buffButtons[i] or CreateBuffButton(toast, i)
+        button.ranks = ranks
+        button.icon:SetTexture(C_Spell.GetSpellTexture(ranks[1]))
+        button:ClearAllPoints()
+        button:SetPoint("TOPRIGHT", toast.thank, "TOPLEFT", -(#offered - i) * ICON_STEP, 0)
+        button:Show()
+    end
+    for i = #offered + 1, #toast.buffButtons do toast.buffButtons[i]:Hide() end
+    toast.cast:SetPoint("BOTTOMRIGHT", toast.thank, "BOTTOMLEFT", -#offered * ICON_STEP, 0)
+end
+
+-- Grey with a check for what you just gave, grey with an arrow for what they have better, and the
+-- time left on what they have.
+function ns.PaintBuffs(toast)
+    toast.wait = CHECK_EVERY
+    for _, button in ipairs(toast.buffButtons) do
+        if button:IsShown() then
+            local state, left = BuffState(toast, button.ranks)
+            local better = state == "better" or state == "refused"
+            local grey = better or state == "given"
+            button.icon:SetDesaturated(grey)
+            button.icon:SetAlpha(grey and 0.4 or 1)
+            button.check:SetShown(state == "given")
+            for _, line in ipairs(button.arrow) do line:SetShown(better) end
+            button.time:SetText(state == "has" and left and Minutes(left) or "")
+        end
+    end
 end
 
 local function AddAnimations(toast)
@@ -298,6 +403,7 @@ local function CreateToast(slot)
     local toast = CreateFrame("Frame", nil, anchor)
     toast:Hide()
     toast:SetSize(WIDTH, HEIGHT)
+    toast.buffButtons, toast.refused, toast.wait = {}, {}, 0
     -- Each toast keeps its place, so none moves away under the mouse.
     toast:SetPoint("TOPLEFT", 0, -(slot - 1) * (HEIGHT + SPACING))
 
@@ -305,6 +411,7 @@ local function CreateToast(slot)
     -- timer along its bottom, both with a thin black border.
     local px = Pixel()
     local lift = TIMER * px / 2
+    toast.px, toast.lift = px, lift
 
     local plate = toast:CreateTexture(nil, "BACKGROUND")
     plate:SetPoint("TOPLEFT")
@@ -328,7 +435,6 @@ local function CreateToast(slot)
     toast.timer:SetPoint("BOTTOMLEFT", HEIGHT, px)
     toast.timer:SetHeight(TIMER * px)
     toast.timer:SetTexture(BarTexture())
-    toast.timerWidth = WIDTH - HEIGHT - px
 
     toast.thank = CreateButton(toast, ThankAction, ThankTooltip)
     toast.thank:SetPoint("TOPRIGHT")
@@ -342,9 +448,6 @@ local function CreateToast(slot)
     toast.cast = CreateButton(toast, CastAction, CastTooltip)
     toast.cast:SetPoint("TOPLEFT")
     toast.cast:SetPoint("BOTTOMRIGHT", toast.thank, "BOTTOMLEFT")
-    toast.castIcon = CreateIcon(toast.cast, ACTION_ICON)
-    toast.castIcon.back:SetPoint("RIGHT", 0, lift)
-    toast.check = CreateCheck(toast.cast, toast.castIcon)
 
     -- Two lines of text beside the icon, moved up a little to make room for the timer.
     local textWidth = WIDTH - 2 * HEIGHT - ACTION_ICON - 2 * TEXT_GAP
@@ -377,23 +480,12 @@ local function PickToast()
     return oldest
 end
 
--- Your buff's icon, greyed out with a check if you buffed them recently.
-local function PaintReturnBuff(toast)
-    local ranks = ns.ReturnBuff()
-    local done = ranks ~= nil and ns.DidRecently(toast.name, "buffed")
-    toast.castIcon:SetDesaturated(done)
-    toast.castIcon:SetAlpha(done and 0.4 or 1)
-    toast.check:SetShown(done)
-    toast.castIcon:SetShown(ranks ~= nil)
-    toast.castIcon.back:SetShown(ranks ~= nil)
-    if ranks then toast.castIcon:SetTexture(C_Spell.GetSpellTexture(ranks[1])) end
-end
-
 -- After you buffed someone, or chose another buff to give back.
 function ns.RefreshToasts()
     if InCombatLockdown() then return end
     for _, toast in ipairs(toasts) do
-        PaintReturnBuff(toast)
+        Arrange(toast)
+        ns.PaintBuffs(toast)
         CloseIfDone(toast)
     end
 end
@@ -423,7 +515,9 @@ function ns.ShowToast(info)
     toast.guid, toast.name, toast.level = info.guid, info.name, info.level
     toast.buffs = { [info.buff] = true }
     toast.left, toast.shownAt = ns.db.seconds, GetTime()
-    toast.closing, toast.castName = false, nil
+    toast.closing, toast.castRanks = false, nil
+    wipe(toast.refused)
+    Arrange(toast)
 
     local color = info.class and RAID_CLASS_COLORS[info.class]
     local r, g, b = 1, 1, 1
@@ -435,7 +529,7 @@ function ns.ShowToast(info)
     toast.nameText:SetText(info.name)
     toast.buffText:SetText(info.buff)
     toast.icon:SetTexture(info.icon)
-    PaintReturnBuff(toast)
+    ns.PaintBuffs(toast)
     PaintThank(toast)
 
     toast:Show()
@@ -443,16 +537,35 @@ function ns.ShowToast(info)
     if ns.db.playSound then OlsenForever.PlaySound(ns.db.sound, "Map Ping") end
 end
 
--- Your cast went through. The toast's time restarts, so you can still thank them. Returns
--- whose toast it was.
-function ns.OnCastSucceeded(spellName)
+-- The toast whose button you clicked last, while its cast can still be on its way.
+local function CastingToast()
+    local latest
     for _, toast in ipairs(toasts) do
-        if toast:IsShown() and toast.castName == spellName
-            and GetTime() - toast.castTime < CAST_WAIT then
-            toast.castName = nil
-            toast.fade:Stop()
-            toast.left = ns.db.seconds
-            return toast.name
+        if toast:IsShown() and toast.castRanks and GetTime() - toast.castTime < CAST_WAIT
+            and (not latest or toast.castTime > latest.castTime) then
+            latest = toast
         end
     end
+    return latest
+end
+
+-- Your cast went through. The toast's time restarts, so you can still thank them. Returns
+-- whose toast it was.
+function ns.OnCastSucceeded(ranks)
+    local toast = CastingToast()
+    if not toast or toast.castRanks[1] ~= ranks[1] then return end
+    toast.castRanks = nil
+    toast.refused[ranks[1]] = nil
+    toast.fade:Stop()
+    toast.left = ns.db.seconds
+    return toast.name
+end
+
+-- The game turned your cast down because they have something stronger.
+function ns.OnCastRefused()
+    local toast = CastingToast()
+    if not toast then return end
+    toast.refused[toast.castRanks[1]] = true
+    toast.castRanks = nil
+    ns.PaintBuffs(toast)
 end

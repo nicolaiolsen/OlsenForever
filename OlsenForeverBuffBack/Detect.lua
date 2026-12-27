@@ -90,11 +90,13 @@ end
 
 ---------------------------------------------------------------- What you did for them
 
--- When you last did each thing for each player, by name.
+-- When you last did each thing for each player, by name. Each buff you gave counts too, under the
+-- number of its first rank.
 local memory = { buffed = {}, thanked = {}, dismissed = {} }
 local sentTo = {} -- who each cast on its way is aimed at, by cast
 
 function ns.Remember(name, what)
+    memory[what] = memory[what] or {}
     local times, now = memory[what], GetTime()
     for other, time in pairs(times) do
         if now - time >= REMEMBER_TIME then times[other] = nil end
@@ -103,11 +105,20 @@ function ns.Remember(name, what)
 end
 
 function ns.Forget(name, what)
-    memory[what][name] = nil
+    if memory[what] then memory[what][name] = nil end
+end
+
+-- You gave someone this buff.
+function ns.RememberBuff(name, ranks)
+    if ns.OneBuffEach() then
+        for _, other in ipairs(ns.KnownBuffs()) do ns.Forget(name, other[1]) end
+    end
+    ns.Remember(name, ranks[1])
+    ns.Remember(name, "buffed")
 end
 
 function ns.DidRecently(name, what)
-    local time = memory[what][name]
+    local time = memory[what] and memory[what][name]
     return time ~= nil and GetTime() - time < REMEMBER_TIME
 end
 
@@ -124,19 +135,20 @@ end
 
 local function OnCastSent(target, cast, spellID)
     cast, spellID = Plain(cast), Plain(spellID)
-    if cast and spellID and ns.IsReturnBuff(spellID) then
+    if cast and spellID and ns.BuffOfSpell(spellID) then
         sentTo[cast] = CastTarget(target)
     end
 end
 
 local function OnCastSucceeded(cast, spellID)
     cast, spellID = Plain(cast), Plain(spellID)
-    if not spellID or not ns.IsReturnBuff(spellID) then return end
+    local ranks = spellID and ns.BuffOfSpell(spellID)
+    if not ranks then return end
     -- A click on a toast knows its player for certain.
-    local name = ns.OnCastSucceeded(C_Spell.GetSpellName(spellID)) or (cast and sentTo[cast])
+    local name = ns.OnCastSucceeded(ranks) or (cast and sentTo[cast])
     wipe(sentTo)
     if name then
-        ns.Remember(name, "buffed")
+        ns.RememberBuff(name, ranks)
         ns.RefreshToasts()
     end
 end
@@ -206,6 +218,10 @@ events:SetScript("OnEvent", function(_, event, ...)
     elseif event == "UI_INFO_MESSAGE" then
         local _, message = ...
         if Plain(message) == ERR_TRADE_COMPLETE then OnTradeCompleted() end
+    elseif event == "UI_ERROR_MESSAGE" then
+        local _, message = ...
+        message = Plain(message)
+        if message and message == SPELL_FAILED_AURA_BOUNCED then ns.OnCastRefused() end
     elseif event == "PLAYER_REGEN_DISABLED" then -- the last moment toasts can still be hidden
         StopWatching()
         ns.HideToasts()
@@ -221,4 +237,5 @@ function ns.StartDetecting()
     events:RegisterEvent("PLAYER_REGEN_ENABLED")
     events:RegisterEvent("TRADE_SHOW")
     events:RegisterEvent("UI_INFO_MESSAGE")
+    events:RegisterEvent("UI_ERROR_MESSAGE")
 end

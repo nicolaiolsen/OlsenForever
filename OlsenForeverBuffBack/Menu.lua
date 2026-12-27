@@ -18,6 +18,7 @@ local function Test()
     local _, class = UnitClass("player")
     local name = ns.UnitFullName("player")
     for _, what in ipairs({ "buffed", "thanked", "dismissed" }) do ns.Forget(name, what) end
+    for _, known in ipairs(ns.KnownBuffs()) do ns.Forget(name, known[1]) end
     ns.ShowToast({
         guid = UnitGUID("player"),
         name = name,
@@ -64,7 +65,7 @@ end
 
 local RefreshPage = OlsenForever.RegisterModule(ADDON, {
     build = function(page)
-        page:AddRow("Buff to give back"):AddMenu(BuffMenu)
+        page:AddRow("Buff when you click the name"):AddMenu(BuffMenu)
         page:AddRow("Time on screen"):AddMenu(SecondsMenu)
         page:AddRow("Play sound"):AddSwitch(ns.db, "playSound")
         page:AddRow("Sound"):AddMenu(OlsenForever.SoundMenu(ns.db, "sound"))
