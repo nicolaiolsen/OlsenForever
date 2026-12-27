@@ -4,6 +4,7 @@ Small addons for WoW Forever, with one shared settings window. This repo sits on
 
 - `OlsenForever`: the main addon. It holds the settings window (`/of`, `/olsen` or the minimap icon), the controls and sounds the modules share, and the third-party libraries. The modules don't load without it.
 - [`OlsenForeverBuffBack`](OlsenForeverBuffBack/README.md): shows who buffed you, with one click to buff them back (`/fbb`)
+- [`OlsenForeverProfessions`](OlsenForeverProfessions/README.md): a step-by-step leveling guide for Blacksmithing and Engineering with a craft button (`/fpg`)
 - [`OlsenForeverSnackBar`](OlsenForeverSnackBar/README.md): the best food and drink in your bags as two buttons (`/snackbar`)
 - [`OlsenForeverWorldBuffs`](OlsenForeverWorldBuffs/README.md): sound and toast for world buffs and Well Fed (`/fwb`)
 
@@ -28,7 +29,7 @@ Make a folder whose name starts with `OlsenForever`; Git picks it up by itself. 
 ## X-OlsenForever-Module: Name of the tab
 ```
 
-and its code calls `OlsenForever.RegisterModule` while loading. `OlsenForeverSnackBar/Menu.lua` is a short example.
+and its code calls `OlsenForever.RegisterModule` while loading. `OlsenForeverSnackBar/Menu.lua` is a short example. A module with a window of its own can use the same controls through `OlsenForever.UI`.
 
 ## Main addon files
 

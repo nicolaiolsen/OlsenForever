@@ -1,0 +1,21 @@
+## Interface: 16001, 16002
+## Title: Olsen Forever: Professions
+## Notes: Levels Blacksmithing and Engineering to 150 step by step: one button buys the materials, one crafts, and one learns the recipes. /fpg to open.
+## Author: Olsen Forever
+## Category: Olsen Forever
+## Version: 1.5.0
+## IconTexture: Interface\Icons\Trade_BlackSmithing
+## Dependencies: OlsenForever
+## X-OlsenForever-Module: Professions
+## SavedVariables: OlsenForeverProfessionsDB
+## SavedVariablesPerCharacter: OlsenForeverProfessionsCharDB
+
+Guide.lua
+Craft.lua
+Stock.lua
+Auction.lua
+Shop.lua
+Arrow.lua
+Route.lua
+Window.lua
+Menu.lua

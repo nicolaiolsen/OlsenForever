@@ -122,8 +122,7 @@ end
 ---------------------------------------------------------------- Window
 
 local function CreateWindow()
-    local eui = EllesmereUI and EllesmereUI.ELLESMERE_GREEN
-    if eui and eui.r then ns.ACCENT = { eui.r, eui.g, eui.b } end
+    ns.UseAccent()
     local accent = ns.ACCENT
 
     window = CreateFrame("Frame", "OlsenForeverWindow", UIParent)

@@ -7,9 +7,17 @@ ns.SOFT = { 0.678, 0.678, 0.678 }
 ns.ACCENT = { 0.416, 0.510, 0.784 } -- replaced by EllesmereUI's when that is running
 ns.PAGE_WIDTH = 372
 
+OlsenForever.UI = ns -- for modules with a window of their own
+
 local FIELD = { 19 / 255, 19 / 255, 21 / 255, 1 }
 local AES_FONT = "Interface\\AddOns\\atrocityEssentials\\Media\\Fonts\\Expressway.TTF"
 local ROW = 32
+
+-- Takes over EllesmereUI's accent color. Call it before building a window.
+function ns.UseAccent()
+    local eui = EllesmereUI and EllesmereUI.ELLESMERE_GREEN
+    if eui and eui.r then ns.ACCENT = { eui.r, eui.g, eui.b } end
+end
 
 -- One screen pixel, so thin lines stay sharp.
 function ns.Pixel()
