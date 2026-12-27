@@ -47,25 +47,17 @@ function handlers.MERCHANT_SHOW()
 end
 function handlers.MERCHANT_CLOSED() ns.SetPlace(nil) end
 
-function handlers.AUCTION_HOUSE_SHOW()
-    ns.SetAuctionOpen(true)
+local function OnAuctionShow()
     if not (ns.db.auto and IsLeveling()) then return end
     local guide = ns.Selected()
     if ns.StockLeft(guide, ns.ShoppingList(guide)).auction > 0 then ns.Show() end
 end
-function handlers.AUCTION_HOUSE_CLOSED() ns.SetAuctionOpen(false) end
-function handlers.COMMODITY_SEARCH_RESULTS_UPDATED(item) ns.OnAuctionResults(item) end
-function handlers.COMMODITY_PRICE_UPDATED(_, total) ns.OnAuctionQuote(total) end
-function handlers.COMMODITY_PRICE_UNAVAILABLE() ns.OnAuctionUnavailable() end
-function handlers.COMMODITY_PURCHASE_SUCCEEDED() ns.OnAuctionBought() end
-function handlers.COMMODITY_PURCHASE_FAILED() ns.OnAuctionFailed() end
 
-function handlers.MAIL_SHOW() ns.SetMailOpen(true) end
-function handlers.MAIL_INBOX_UPDATE() ns.ScanMail() end
-function handlers.MAIL_CLOSED() ns.SetMailOpen(false) end
-function handlers.BAG_UPDATE_DELAYED()
-    ns.MailToBags()
-    ns.UpdateMacro()
+-- Runs after the main addon has dealt with the auction house, the mailbox or the bags.
+local function OnTrade(event)
+    if event == "AUCTION_HOUSE_SHOW" then OnAuctionShow() end
+    if event == "BAG_UPDATE_DELAYED" then ns.UpdateMacro() end
+    ns.Refresh()
 end
 
 function handlers.SKILL_LINES_CHANGED()
@@ -87,14 +79,17 @@ events:SetScript("OnEvent", function(self, event, ...)
         OlsenForeverProfessionsDB = OlsenForeverProfessionsDB or {}
         OlsenForeverProfessionsCharDB = OlsenForeverProfessionsCharDB or {}
         ns.db, ns.char = OlsenForeverProfessionsDB, OlsenForeverProfessionsCharDB
-        ns.char.mail = ns.char.mail or {}
-        ns.char.mailAt = ns.char.mailAt or {}
+        if ns.char.mail then -- from before the main addon kept this
+            OlsenForever.Mail.Import(ns.char.mail, ns.char.mailAt)
+            ns.char.mail, ns.char.mailAt = nil, nil
+        end
         ns.char.stocked = ns.char.stocked or {} -- professions you have shopped for
         ns.char.started = ns.char.started or {} -- professions past step 0
         for key, value in pairs(DEFAULTS) do
             if ns.db[key] == nil then ns.db[key] = value end
         end
         for name in pairs(handlers) do self:RegisterEvent(name) end
+        OlsenForever.OnTrade(OnTrade)
         return
     end
     handlers[event](...)

@@ -1,0 +1,16 @@
+## Interface: 16001, 16002
+## Title: Olsen Forever: Consumables
+## Notes: A tab in the auction house with the consumables for your class and level. Buy them one by one or press Buy all.
+## Author: Olsen Forever
+## Category: Olsen Forever
+## Version: 1.0.0
+## IconTexture: Interface\Icons\INV_Potion_77
+## Dependencies: OlsenForever, Auctionator
+## X-OlsenForever-Module: Consumables
+## SavedVariablesPerCharacter: OlsenForeverConsumablesCharDB
+
+Items.lua
+Plan.lua
+Tab.lua
+Tab.xml
+Menu.lua

@@ -32,8 +32,8 @@ Type `/fpg` to open it. The settings are in the Olsen Forever window (`/of`).
 
 - `Guide.lua`: the steps, recipes and places, and the sums. New steps or professions go here
 - `Craft.lua`: reads the game's state and crafts
-- `Stock.lua`: the shopping list, what a step is short of, and what waits in the mail
-- `Auction.lua`: buying from the auction house
+- `Stock.lua`: the shopping list and what a step is short of
+- `Auction.lua`: passes the list to the main addon, which buys from the auction house
 - `Shop.lua`: buying from trainers and vendors
 - `Arrow.lua`: the arrow
 - `Route.lua`: when step 0 ends, where to go next, and the shortage message

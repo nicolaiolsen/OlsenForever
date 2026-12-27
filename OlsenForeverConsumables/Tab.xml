@@ -1,0 +1,8 @@
+<Ui xmlns="http://www.blizzard.com/wow/ui/">
+  <!-- Auctionator makes the tab and creates its frame from this when the auction house first opens. -->
+  <Frame name="OlsenForeverConsumablesTabTemplate" virtual="true" inherits="AuctionatorTabFrameTemplate">
+    <Scripts>
+      <OnLoad inherit="append" function="OlsenForeverConsumables_OnTabLoad"/>
+    </Scripts>
+  </Frame>
+</Ui>

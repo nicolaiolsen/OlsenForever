@@ -112,6 +112,16 @@ function ns.CreateSwitch(parent, get, onClick)
     return pill
 end
 
+-- "3g 20s 5c"
+function ns.Coins(copper)
+    local gold, silver, rest = math.floor(copper / 10000), math.floor(copper / 100) % 100, copper % 100
+    local parts = {}
+    if gold > 0 then tinsert(parts, gold .. "g") end
+    if silver > 0 then tinsert(parts, silver .. "s") end
+    if rest > 0 or #parts == 0 then tinsert(parts, rest .. "c") end
+    return table.concat(parts, " ")
+end
+
 ---------------------------------------------------------------- Rows
 
 -- Controls go on a row from right to left. db[key] holds the setting; the optional

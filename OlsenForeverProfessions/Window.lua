@@ -13,14 +13,7 @@ local GOOD, LOW, WARN = { 0.4, 0.85, 0.45 }, { 0.95, 0.45, 0.4 }, { 1, 0.8, 0.35
 local window
 local rows = {}
 
-function ns.Coins(copper)
-    local gold, silver, rest = math.floor(copper / 10000), math.floor(copper / 100) % 100, copper % 100
-    local parts = {}
-    if gold > 0 then tinsert(parts, gold .. "g") end
-    if silver > 0 then tinsert(parts, silver .. "s") end
-    if rest > 0 or #parts == 0 then tinsert(parts, rest .. "c") end
-    return table.concat(parts, " ")
-end
+ns.Coins = UI.Coins
 
 local function Paint(text, color)
     text:SetTextColor(color[1], color[2], color[3])

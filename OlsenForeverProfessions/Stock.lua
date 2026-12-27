@@ -2,69 +2,6 @@
 -- mail. Also what the current step is short of.
 local _, ns = ...
 
-local ARRIVAL = 120 -- seconds a purchase may take to show up in the mailbox
-
----------------------------------------------------------------- Mail
-
-local mailOpen, bags = false, {}
-local allShown = false -- the mailbox shows its first mails only when it is very full
-
-function ns.InMail(item)
-    return ns.char.mail[item] or 0
-end
-
-function ns.AddToMail(item, amount)
-    ns.char.mail[item] = math.max(ns.InMail(item) + amount, 0)
-    ns.char.mailAt[item] = GetServerTime()
-end
-
--- Can the mailbox be trusted for this item, or could a purchase still be on its way?
-local function IsSettled(item)
-    return allShown and GetServerTime() - (ns.char.mailAt[item] or 0) >= ARRIVAL
-end
-
-function ns.IsMailOpen()
-    return mailOpen
-end
-
-function ns.ScanMail()
-    if not mailOpen then return end
-    local shown, total = GetInboxNumItems()
-    allShown = (total or shown) <= shown
-    local found = {}
-    for i = 1, shown do
-        local _, _, _, _, _, toPay = GetInboxHeaderInfo(i)
-        if (toPay or 0) == 0 then
-            for slot = 1, ATTACHMENTS_MAX_RECEIVE or 16 do
-                local _, item, _, amount = GetInboxItem(i, slot)
-                if item and ns.ITEMS[item] then found[item] = (found[item] or 0) + (amount or 0) end
-            end
-        end
-    end
-    for item in pairs(ns.ITEMS) do
-        local amount = found[item] or 0
-        if IsSettled(item) or amount > ns.InMail(item) then ns.char.mail[item] = amount end
-    end
-end
-
--- While the mailbox is open, what lands in the bags came out of it.
-function ns.MailToBags()
-    if not mailOpen then return end
-    for item in pairs(ns.ITEMS) do
-        local now = ns.Count(item)
-        local taken = now - (bags[item] or now)
-        if taken > 0 and not IsSettled(item) then
-            ns.char.mail[item] = math.max(ns.InMail(item) - taken, 0)
-        end
-        bags[item] = now
-    end
-end
-
-function ns.SetMailOpen(open)
-    mailOpen, allShown = open, false
-    for item in pairs(ns.ITEMS) do bags[item] = ns.Count(item) end
-end
-
 ---------------------------------------------------------------- Whose is it
 
 -- What the other profession still needs, once you have shopped for it: item = amount. Both
@@ -138,12 +75,6 @@ function ns.StepNeeds(guide)
     end
     lastNeeds[guide] = needs
     return needs
-end
-
--- Auctionator's price from your last scan, if you use it.
-function ns.ScanPrice(item)
-    if not (Auctionator and Auctionator.API and Auctionator.API.v1) then return end
-    return Auctionator.API.v1.GetAuctionPriceByItemID("Olsen Forever", item)
 end
 
 -- How many things are left to buy, about what the auction part costs, and the first vendor to
