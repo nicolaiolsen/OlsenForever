@@ -1,0 +1,16 @@
+## Interface: 16001, 16002
+## Title: Olsen Forever: Enchants
+## Notes: Buys the materials for a weapon enchant in the auction house, tracks it in a window of its own, and helps you hand the materials and your weapon to the enchanter.
+## Author: Olsen Forever
+## Category: Olsen Forever
+## Version: 2.1.1
+## IconTexture: Interface\Icons\Trade_Engraving
+## Dependencies: OlsenForever, Auctionator
+## X-OlsenForever-Module: Enchants
+## SavedVariablesPerCharacter: OlsenForeverEnchantsCharDB
+
+Enchants.lua
+Tab.lua
+Tracker.lua
+Trade.lua
+Menu.lua
