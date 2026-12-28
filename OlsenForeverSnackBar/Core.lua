@@ -4,6 +4,7 @@ local _, ns = ...
 
 local DEFAULTS = { size = 36, spacing = 4, vertical = false, locked = false }
 local MAX_RETRIES = 10
+local PAUSE = 0.5 -- seconds before the same button eats or drinks again
 
 local UI = OlsenForever.UI
 
@@ -37,7 +38,37 @@ local function HideTooltip()
     GameTooltip:Hide()
 end
 
+-- After a click that eats or drinks, the same button does nothing for a moment, so clicking
+-- fast does not use up two. If the game refuses the click, the pause ends at once.
+local lastUsed
+
+local function SetClicks(b, on)
+    for _, click in ipairs({ "1", "2" }) do -- left and right
+        b:SetAttribute("*type" .. click, on and "item" or nil)
+    end
+end
+
+local function OnPreClick(self, button)
+    if InCombatLockdown() or SecureButton_GetModifiedAttribute(self, "type", button) ~= "item" then return end
+    if GetTime() < (self.pausedUntil or 0) then
+        self.blocked = true
+        SetClicks(self, false) -- for this click only
+    else
+        self.pausedUntil = GetTime() + PAUSE
+        lastUsed = self
+    end
+end
+
+local function EndPause()
+    if lastUsed then lastUsed.pausedUntil = nil end
+    lastUsed = nil
+end
+
 local function OnPostClick(self, button)
+    if self.blocked then
+        self.blocked = nil
+        SetClicks(self, true)
+    end
     if button == "RightButton" and IsShiftKeyDown() and not IsControlKeyDown() and not IsAltKeyDown() then
         ns.ToggleList(self)
     else
@@ -84,6 +115,7 @@ local function CreateSnackButton(name, kind, emptyIcon, emptyText, conjureSpell)
 
     b:SetScript("OnEnter", ShowTooltip)
     b:SetScript("OnLeave", HideTooltip)
+    b:SetScript("PreClick", OnPreClick)
     b:SetScript("PostClick", OnPostClick)
     return b
 end
@@ -109,8 +141,8 @@ local function SetItem(b, id, picked)
     if b.itemID ~= id or not b.ready then
         b.ready = true
         b.itemID = id
-        for _, click in ipairs({ "1", "2" }) do -- left and right
-            b:SetAttribute("*type" .. click, id and "item" or nil)
+        SetClicks(b, id ~= nil)
+        for _, click in ipairs({ "1", "2" }) do
             b:SetAttribute("*item" .. click, id and ("item:" .. id) or nil)
         end
         b.icon:SetTexture(id and C_Item.GetItemIconByID(id) or b.emptyIcon)
@@ -252,6 +284,11 @@ local function LoadSettings()
     OlsenForeverSnackBarCharDB = OlsenForeverSnackBarCharDB or {}
     ns.picked = OlsenForeverSnackBarCharDB -- food and drink: the item IDs this character picked
 end
+
+local refusals = CreateFrame("Frame")
+refusals:RegisterEvent("UI_ERROR_MESSAGE") -- "You can't do that while moving", and so on
+refusals:RegisterUnitEvent("UNIT_SPELLCAST_FAILED", "player")
+refusals:SetScript("OnEvent", EndPause)
 
 local events = CreateFrame("Frame")
 events:RegisterEvent("PLAYER_LOGIN")
