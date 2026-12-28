@@ -5,6 +5,8 @@ local _, ns = ...
 local DEFAULTS = { size = 36, spacing = 4, vertical = false, locked = false }
 local MAX_RETRIES = 10
 
+local UI = OlsenForever.UI
+
 local bar = CreateFrame("Frame", "OlsenForeverSnackBarFrame", UIParent)
 bar:SetSize(1, 1)
 bar:SetPoint("CENTER")
@@ -22,7 +24,11 @@ local function ShowTooltip(self)
         GameTooltip:SetText(self.emptyText)
     end
     if self.conjureName then
-        GameTooltip:AddLine("Right-click: " .. self.conjureName, 0.05, 0.82, 0.62)
+        GameTooltip:AddLine("Shift+left-click: " .. self.conjureName, 0.05, 0.82, 0.62)
+    end
+    GameTooltip:AddLine("Shift+right-click: Choose " .. (self.kind == "food" and "Food" or "Drink"), 0.05, 0.82, 0.62)
+    if self.mark:IsShown() then
+        GameTooltip:AddLine("You picked this one", 0.7, 0.7, 0.7)
     end
     GameTooltip:Show()
 end
@@ -31,11 +37,20 @@ local function HideTooltip()
     GameTooltip:Hide()
 end
 
-local function CreateSnackButton(name, emptyIcon, emptyText, conjureSpell)
+local function OnPostClick(self, button)
+    if button == "RightButton" and IsShiftKeyDown() and not IsControlKeyDown() and not IsAltKeyDown() then
+        ns.ToggleList(self)
+    else
+        ns.HideList()
+    end
+end
+
+local function CreateSnackButton(name, kind, emptyIcon, emptyText, conjureSpell)
     local b = CreateFrame("Button", name, bar, "SecureActionButtonTemplate")
     b:RegisterForClicks("AnyUp")
     b:SetAttribute("useOnKeyDown", false)
-    b.emptyIcon, b.emptyText, b.conjureSpell = emptyIcon, emptyText, conjureSpell
+    b:SetAttribute("shift-type2", "") -- opens the list instead of eating or drinking
+    b.kind, b.emptyIcon, b.emptyText, b.conjureSpell = kind, emptyIcon, emptyText, conjureSpell
 
     local border = b:CreateTexture(nil, "BACKGROUND")
     border:SetAllPoints()
@@ -60,32 +75,44 @@ local function CreateSnackButton(name, emptyIcon, emptyText, conjureSpell)
     b.count:SetFont(STANDARD_TEXT_FONT, 12, "OUTLINE")
     b.count:SetPoint("BOTTOMRIGHT", -2, 2)
 
+    -- A line along the top while the button holds the player's own pick.
+    b.mark = top:CreateTexture(nil, "OVERLAY")
+    b.mark:SetPoint("TOPLEFT", b.icon)
+    b.mark:SetPoint("TOPRIGHT", b.icon)
+    b.mark:SetHeight(3)
+    b.mark:Hide()
+
     b:SetScript("OnEnter", ShowTooltip)
     b:SetScript("OnLeave", HideTooltip)
+    b:SetScript("PostClick", OnPostClick)
     return b
 end
 
-local foodButton = CreateSnackButton("OlsenForeverSnackBarFood", "Interface\\Icons\\INV_Misc_Food_15", "No usable food", 587)
-local drinkButton = CreateSnackButton("OlsenForeverSnackBarDrink", "Interface\\Icons\\INV_Drink_07", "No usable drink", 5504)
+local foodButton = CreateSnackButton("OlsenForeverSnackBarFood", "food", "Interface\\Icons\\INV_Misc_Food_15", "No usable food", 587)
+local drinkButton = CreateSnackButton("OlsenForeverSnackBarDrink", "drink", "Interface\\Icons\\INV_Drink_07", "No usable drink", 5504)
 
--- Mages: right-click conjures. The spell is cast by name, without a rank, so the game
+-- Mages: Shift+left-click conjures. The spell is cast by name, without a rank, so the game
 -- always uses the highest rank known.
 local function SetConjure(b)
     if b.conjureName or select(2, UnitClass("player")) ~= "MAGE" then return end
     local name = C_Spell.GetSpellName(b.conjureSpell)
     if not name then return end
     b.conjureName = name
-    b:SetAttribute("*type2", "spell")
-    b:SetAttribute("*spell2", name)
+    b:SetAttribute("shift-type1", "spell")
+    b:SetAttribute("shift-spell1", name)
 end
 
-local function SetItem(b, id)
+local function SetItem(b, id, picked)
     SetConjure(b)
+    b.mark:SetColorTexture(UI.ACCENT[1], UI.ACCENT[2], UI.ACCENT[3], 1)
+    b.mark:SetShown(picked)
     if b.itemID ~= id or not b.ready then
         b.ready = true
         b.itemID = id
-        b:SetAttribute("*type1", id and "item" or nil)
-        b:SetAttribute("*item1", id and ("item:" .. id) or nil)
+        for _, click in ipairs({ "1", "2" }) do -- left and right
+            b:SetAttribute("*type" .. click, id and "item" or nil)
+            b:SetAttribute("*item" .. click, id and ("item:" .. id) or nil)
+        end
         b.icon:SetTexture(id and C_Item.GetItemIconByID(id) or b.emptyIcon)
         b.icon:SetDesaturated(not id)
         b.icon:SetAlpha(id and 1 or 0.4)
@@ -195,9 +222,11 @@ local Queue
 function ns.Update()
     if not ns.db or dragging or InCombatLockdown() then return end
     Layout()
-    local food, drink, loading = ns.PickBest()
-    SetItem(foodButton, food)
-    SetItem(drinkButton, drink)
+    local items, seen, loading = ns.FindItems()
+    for _, b in ipairs({ foodButton, drinkButton }) do
+        SetItem(b, ns.PickItem(items, seen, b.kind))
+    end
+    ns.RefreshList(items)
     if loading and retries < MAX_RETRIES then
         retries = retries + 1
         Queue(1)
@@ -220,6 +249,8 @@ local function LoadSettings()
         if db[key] == nil then db[key] = value end
     end
     ns.db = db
+    OlsenForeverSnackBarCharDB = OlsenForeverSnackBarCharDB or {}
+    ns.picked = OlsenForeverSnackBarCharDB -- food and drink: the item IDs this character picked
 end
 
 local events = CreateFrame("Frame")
@@ -227,6 +258,7 @@ events:RegisterEvent("PLAYER_LOGIN")
 events:SetScript("OnEvent", function(self, event)
     if event == "PLAYER_LOGIN" then
         LoadSettings()
+        UI.UseAccent()
         for _, name in ipairs({
             "PLAYER_ENTERING_WORLD", "BAG_UPDATE_DELAYED", "BAG_UPDATE_COOLDOWN", "PLAYER_LEVEL_UP",
             "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "UI_SCALE_CHANGED", "DISPLAY_SIZE_CHANGED",
@@ -238,6 +270,7 @@ events:SetScript("OnEvent", function(self, event)
         ns.Update()
     elseif event == "PLAYER_REGEN_DISABLED" then
         StopDrag() -- the last moment the bar can still be moved
+        ns.HideList()
     elseif not InCombatLockdown() then
         retries = 0
         Queue(0.3) -- lets a burst of bag changes, or a level-up, settle

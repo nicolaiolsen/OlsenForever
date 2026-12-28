@@ -1,4 +1,4 @@
--- Picks the best food and the best drink in the bags:
+-- Finds the food and drink in the bags that the bar may use, and picks the best of each:
 --   1. usable now (level and any other requirement met) and plain food or drink
 --   2. restores the most
 --   3. conjured over regular when they restore the same
@@ -113,17 +113,16 @@ local function Inspect(id)
 end
 
 local function Better(a, b, kind)
-    if not b then return true end
     if a[kind] ~= b[kind] then return a[kind] > b[kind] end
     if a.conjured ~= b.conjured then return a.conjured end
     return a.id > b.id -- same in every way: keep the choice steady
 end
 
--- Returns the food's item ID, the drink's item ID, and whether some item was still loading.
-function ns.PickBest()
-    local food, drink
+-- Returns every usable plain food and drink, all item IDs in the bags, and whether some
+-- item was still loading.
+function ns.FindItems()
+    local items, seen = {}, {}
     local loading = false
-    local seen = {}
     for bag = 0, NUM_BAG_SLOTS or 4 do
         for slot = 1, C_Container.GetContainerNumSlots(bag) or 0 do
             local id = C_Container.GetContainerItemID(bag, slot)
@@ -131,12 +130,31 @@ function ns.PickBest()
                 seen[id] = true
                 local item, wait = Inspect(id)
                 loading = loading or wait or false
-                if item then
-                    if item.food and Better(item, food, "food") then food = item end
-                    if item.drink and Better(item, drink, "drink") then drink = item end
-                end
+                items[#items + 1] = item
             end
         end
     end
-    return food and food.id, drink and drink.id, loading
+    return items, seen, loading
+end
+
+-- The items that restore health ("food") or mana ("drink"), best first.
+function ns.Choices(items, kind)
+    local choices = {}
+    for _, item in ipairs(items) do
+        if item[kind] then choices[#choices + 1] = item end
+    end
+    table.sort(choices, function(a, b) return Better(a, b, kind) end)
+    return choices
+end
+
+-- The item for a button: the player's own pick while there is any left, or else the best.
+-- The second value is true when it is the player's pick.
+function ns.PickItem(items, seen, kind)
+    local choices, picked = ns.Choices(items, kind), ns.picked[kind]
+    for _, item in ipairs(choices) do
+        if item.id == picked then return picked, true end
+    end
+    -- Ran out. Bags with nothing in them at all have not been loaded yet.
+    if picked and not seen[picked] and next(seen) then ns.picked[kind] = nil end
+    return choices[1] and choices[1].id, false
 end

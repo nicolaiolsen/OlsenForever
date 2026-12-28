@@ -1,14 +1,16 @@
 ## Interface: 16001, 16002
 ## Title: Olsen Forever: Snack Bar
-## Notes: Two buttons: the best food and the best drink in your bags. Never picks buff food. /snackbar for options.
+## Notes: Two buttons: the best food and the best drink in your bags. Shift+right-click to choose another. Never picks buff food. /snackbar for options.
 ## Author: Olsen Forever
 ## Category: Olsen Forever
-## Version: 1.2.0
+## Version: 1.3.0
 ## IconTexture: Interface\Icons\INV_Misc_Food_15
 ## Dependencies: OlsenForever
 ## X-OlsenForever-Module: Snack Bar
 ## SavedVariables: OlsenForeverSnackBarDB
+## SavedVariablesPerCharacter: OlsenForeverSnackBarCharDB
 
 Picker.lua
 Core.lua
+List.lua
 Menu.lua
