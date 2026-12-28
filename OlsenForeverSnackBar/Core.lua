@@ -134,6 +134,19 @@ local function SetConjure(b)
     b:SetAttribute("shift-spell1", name)
 end
 
+-- The count and the cooldown swipe. Cheap, so it runs at once, without reading the bags.
+local function ShowUse(b)
+    local id = b.itemID
+    b.count:SetText(id and C_Item.GetItemCount(id) or "")
+    local start, duration
+    if id then start, duration = C_Item.GetItemCooldown(id) end
+    if start and duration and duration > 0 then
+        b.cooldown:SetCooldown(start, duration)
+    else
+        b.cooldown:Clear()
+    end
+end
+
 local function SetItem(b, id, picked)
     SetConjure(b)
     b.mark:SetColorTexture(UI.ACCENT[1], UI.ACCENT[2], UI.ACCENT[3], 1)
@@ -149,14 +162,7 @@ local function SetItem(b, id, picked)
         b.icon:SetDesaturated(not id)
         b.icon:SetAlpha(id and 1 or 0.4)
     end
-    b.count:SetText(id and C_Item.GetItemCount(id) or "")
-    local start, duration
-    if id then start, duration = C_Item.GetItemCooldown(id) end
-    if start and duration and duration > 0 then
-        b.cooldown:SetCooldown(start, duration)
-    else
-        b.cooldown:Clear()
-    end
+    ShowUse(b)
 end
 
 -------------------------------------------------------------------------------
@@ -309,6 +315,9 @@ events:SetScript("OnEvent", function(self, event)
         StopDrag() -- the last moment the bar can still be moved
         ns.HideList()
     elseif not InCombatLockdown() then
+        ShowUse(foodButton)
+        ShowUse(drinkButton)
+        if event == "BAG_UPDATE_COOLDOWN" then return end -- the bags are the same
         retries = 0
         Queue(0.3) -- lets a burst of bag changes, or a level-up, settle
     end
