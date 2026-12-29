@@ -1,5 +1,7 @@
 # Buff Back
 
+Off by default on new installs. Open `/of`, turn on **Buff Back** and click **Reload to apply**.
+
 Part of [Olsen Forever](../README.md); needs the main `OlsenForever` addon.
 
 A small WoW Forever addon that shows who just buffed you, with a button for each buff you can give back and one to thank them.

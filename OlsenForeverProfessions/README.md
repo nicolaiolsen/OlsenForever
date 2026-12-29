@@ -1,5 +1,7 @@
 # Professions
 
+Off by default on new installs. Open `/of`, turn on **Professions** and click **Reload to apply**.
+
 Part of [Olsen Forever](../README.md); needs the main `OlsenForever` addon.
 
 A guide window that levels Blacksmithing and Engineering from 1 to 225, and Tailoring and Enchanting from 150 to 225. It follows Wowhead's "Easiest" guides for WoW Forever, except where noted below. The menu at the top picks the profession, with your own first.

@@ -11,7 +11,9 @@ Small addons for WoW Forever, with one shared settings window. This repo sits on
 - [`OlsenForeverSnackBar`](OlsenForeverSnackBar/README.md): the best food and drink in your bags as two buttons (`/snackbar`)
 - [`OlsenForeverWorldBuffs`](OlsenForeverWorldBuffs/README.md): sound and toast for world buffs and Well Fed (`/fwb`)
 
-The switch next to each tab turns that module on or off for all characters, after a reload.
+On a new install, only the main addon and minimap icon start enabled. Open `/of`, switch on the modules you want and click **Reload to apply**. Module switches apply to all characters. Updates keep existing choices.
+
+Under **General**, **Guide arrow button** adds a button to the atrocityEssentials RestedXP window. It starts off on new installs and stays on for existing users until switched off. Reload to apply. This setting controls only the extra button.
 
 ## Install
 
@@ -29,6 +31,7 @@ Make a folder whose name starts with `OlsenForever`; Git picks it up by itself. 
 
 ```
 ## Dependencies: OlsenForever
+## DefaultState: disabled
 ## X-OlsenForever-Module: Name of the tab
 ```
 

@@ -4,7 +4,7 @@
 --     ## Dependencies: OlsenForever
 --     ## X-OlsenForever-Module: <name of its tab>
 -- and its code calls OlsenForever.RegisterModule once while loading.
-local _, ns = ...
+local ADDON, ns = ...
 
 local WINDOW = { 8 / 255, 8 / 255, 10 / 255, 0.95 }
 local ICON = "Interface\\Icons\\INV_Misc_Gear_01"
@@ -40,13 +40,21 @@ local function ToggleEnabled(addon)
 end
 
 -- The game only loads or drops an addon on a reload.
+local guideButtonAtLogin
 local function UpdateReload()
-    local needed = false
+    local needed = OlsenForeverDB.guideButton ~= guideButtonAtLogin
     for _, tab in ipairs(tabs) do
-        if IsEnabled(tab.addon) ~= (modules[tab.addon] ~= nil) then needed = true end
+        if tab.switch and IsEnabled(tab.addon) ~= (modules[tab.addon] ~= nil) then needed = true end
     end
     reload:SetShown(needed)
 end
+
+OlsenForever.RegisterModule(ADDON, {
+    build = function(page)
+        page:AddHeader("RestedXP with atrocityEssentials")
+        page:AddRow("Guide arrow button"):AddSwitch(OlsenForeverDB, "guideButton", UpdateReload)
+    end,
+})
 
 ---------------------------------------------------------------- Tabs
 
@@ -111,12 +119,13 @@ local function CreateTab(addon, title)
     text:SetPoint("LEFT", icon, "RIGHT", 8, 0)
     text:SetText(title)
 
+    tinsert(tabs, tab)
+    if addon == ADDON then return end -- General stays available even with every module off.
     tab.switch = ns.CreateSwitch(tab, function() return IsEnabled(addon) end, function()
         ToggleEnabled(addon)
         UpdateReload()
     end)
     tab.switch:SetPoint("RIGHT", -10, 0)
-    tinsert(tabs, tab)
 end
 
 ---------------------------------------------------------------- Window
@@ -166,13 +175,16 @@ local function CreateWindow()
     reload = ns.CreateButton(window, SIDEBAR - 24, "Reload to apply", function() ReloadUI() end)
     reload:SetPoint("BOTTOMLEFT", 12, 12)
 
+    CreateTab(ADDON, "General")
     for i = 1, C_AddOns.GetNumAddOns() do
         local addon = C_AddOns.GetAddOnInfo(i)
         local name = C_AddOns.GetAddOnMetadata(addon, "X-OlsenForever-Module")
         if name then CreateTab(addon, name) end
     end
     window:SetScript("OnShow", function() -- the game's own addon list can change these too
-        for _, tab in ipairs(tabs) do tab.switch.Paint() end
+        for _, tab in ipairs(tabs) do
+            if tab.switch then tab.switch.Paint() end
+        end
         UpdateReload()
     end)
 end
@@ -199,6 +211,11 @@ local login = CreateFrame("Frame")
 login:RegisterEvent("PLAYER_LOGIN")
 login:SetScript("OnEvent", function()
     OlsenForeverDB = OlsenForeverDB or {}
+    if OlsenForeverDB.guideButton == nil then
+        -- Earlier versions always created the minimap table and enabled the guide button.
+        OlsenForeverDB.guideButton = OlsenForeverDB.minimap ~= nil
+    end
+    guideButtonAtLogin = OlsenForeverDB.guideButton
     OlsenForeverDB.minimap = OlsenForeverDB.minimap or {} -- LibDBIcon keeps the icon's position here
     local launcher = LibStub("LibDataBroker-1.1"):NewDataObject("OlsenForever", {
         type = "launcher",
@@ -211,4 +228,5 @@ login:SetScript("OnEvent", function()
         end,
     })
     LibStub("LibDBIcon-1.0"):Register("OlsenForever", launcher, OlsenForeverDB.minimap)
+    if guideButtonAtLogin then ns.InitGuideButton() end
 end)

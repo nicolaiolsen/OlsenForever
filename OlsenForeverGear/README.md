@@ -1,5 +1,7 @@
 # Olsen Forever: Gear
 
+Off by default on new installs. Open `/of`, turn on **Gear** and click **Reload to apply**.
+
 A page in the auction house (tab "Olsen Forever", button "Gear") that finds better armor, cloaks, necks and rings for levels 10-49. Needs Auctionator and a recent scan with it.
 
 - **Left:** for each slot, the best buy that beats what you have. Things in your bags or in the mail count as yours. Each row has its own Buy button, and nothing is bought any other way. Right-click a row for a cheaper or better piece, or to leave the slot out.

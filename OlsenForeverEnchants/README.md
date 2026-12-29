@@ -1,5 +1,7 @@
 # Olsen Forever: Enchants
 
+Off by default on new installs. Open `/of`, turn on **Enchants** and click **Reload to apply**.
+
 Helps you get a weapon enchant from another player: Crusader, Fiery Weapon or Spellblasting. Needs Auctionator.
 
 1. **Auction house** (tab "Olsen Forever", button "Enchants"): the enchants on the left, sorted as in the Enchanting window. The selected one is on the right, with a Buy button for each material. "Track" keeps it; buying does that too if you track nothing yet.

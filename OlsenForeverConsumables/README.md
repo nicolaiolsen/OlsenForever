@@ -1,5 +1,7 @@
 # Olsen Forever: Consumables
 
+Off by default on new installs. Open `/of`, turn on **Consumables** and click **Reload to apply**.
+
 A page in the auction house, under the **Olsen Forever** tab, with the consumables for your class and level. Each item has its own buy button, and **Buy all** goes down the list.
 
 - **Now** (left) has the best version of each item for your level. The buttons at the top choose what is on the right:

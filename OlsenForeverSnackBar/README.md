@@ -1,5 +1,7 @@
 # Snack Bar
 
+Off by default on new installs. Open `/of`, turn on **Snack Bar** and click **Reload to apply**.
+
 Part of [Olsen Forever](../README.md); needs the main `OlsenForever` addon.
 
 A small WoW Forever addon with two buttons: the best food and the best drink in your bags.

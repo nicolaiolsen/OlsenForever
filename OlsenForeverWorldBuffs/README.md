@@ -1,5 +1,7 @@
 # World Buffs
 
+Off by default on new installs. Open `/of`, turn on **World Buffs** and click **Reload to apply**.
+
 Part of [Olsen Forever](../README.md); needs the main `OlsenForever` addon.
 
 A small WoW Forever addon that plays a sound and shows a toast when you gain or refresh a world buff in a capital city, or Well Fed anywhere.

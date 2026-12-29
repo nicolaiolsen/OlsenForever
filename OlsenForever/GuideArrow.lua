@@ -2,6 +2,7 @@
 -- RestedXP's waypoint arrow, and right-click the words under it. It only hooks into both addons, so their updates don't remove it.
 -- Without them, or if an update renames what it needs, there is simply no button.
 
+local _, ns = ...
 local WINDOW = "atrocityEssentials_RXLWindow"
 local ARROW = "Interface\\AddOns\\OlsenForever\\Media\\arrow.tga"
 local GAP, INSET = 3, 2 -- the same as the window's own buttons
@@ -107,9 +108,7 @@ local function Attach()
     if height > 0 then Fit(window.groupLine, width, height) end
 end
 
-local login = CreateFrame("Frame")
-login:RegisterEvent("PLAYER_LOGIN")
-login:SetScript("OnEvent", function()
+function ns.InitGuideButton()
     local rxp = _G.RXP
     if not (_G.atrocityEssentials and _G.RXPG_ARROW and _G.RXPG_ARROW.texture) then return end
     if type(rxp) ~= "table" or type(rxp.UpdateArrowData) ~= "function" then return end
@@ -120,4 +119,4 @@ login:SetScript("OnEvent", function()
         if button then Paint() end
     end)
     C_Timer.After(1, Attach) -- the window is made at login too, maybe after this
-end)
+end
