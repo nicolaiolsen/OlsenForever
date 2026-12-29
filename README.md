@@ -13,6 +13,8 @@ On a new install, only the main addon and minimap icon start enabled. Open `/of`
 
 Under **General**, **Guide arrow button** adds a button to the atrocityEssentials RestedXP window. It starts off on new installs and stays on for existing users until switched off. Reload to apply. This setting controls only the extra button.
 
+**Dev mode** under General adds a **Reload UI** button to the top of the window. With it on, a window left open at a reload opens again on the same tab. It starts off.
+
 ## Experimental modules
 
 These modules are available from source and excluded from WowUp release ZIPs. In `/of`, they appear together under **Experimental** at the bottom of the sidebar, even when disabled. The section appears only when at least one experimental module is installed. Choose **Enable anyway** to turn one on, then reload. Cancel leaves it off.

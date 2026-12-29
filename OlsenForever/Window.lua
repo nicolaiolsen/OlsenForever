@@ -15,7 +15,7 @@ local MIN_HEIGHT = 300 -- of the part below the header
 local modules = {} -- [addon name] = { build, onHide, page }
 local tabs = {} -- General, stable modules, then experimental modules
 local sidebarHeight = 0
-local window, reload, current
+local window, reload, devReload, current
 
 -- options.build(page) fills the page the first time it is opened. options.onHide()
 -- runs when the page closes or another tab is opened. Returns a function that
@@ -62,6 +62,10 @@ OlsenForever.RegisterModule(ADDON, {
     build = function(page)
         page:AddHeader("RestedXP with atrocityEssentials")
         page:AddRow("Guide arrow button"):AddSwitch(OlsenForeverDB, "guideButton", UpdateReload)
+        page:AddHeader("Developer")
+        page:AddRow("Dev mode"):AddSwitch(OlsenForeverDB, "devMode", function()
+            devReload:SetShown(OlsenForeverDB.devMode)
+        end)
     end,
 })
 
@@ -219,6 +223,11 @@ local function CreateWindow()
     x:SetText("x")
     close:SetScript("OnClick", function() window:Hide() end)
 
+    -- Dev mode: a reload button in the header, and the window comes back after a reload.
+    devReload = ns.CreateButton(window, 80, "Reload UI", function() ReloadUI() end)
+    devReload:SetPoint("RIGHT", close, "LEFT", -6, 0)
+    devReload:SetShown(OlsenForeverDB.devMode == true)
+
     reload = ns.CreateButton(window, SIDEBAR - 24, "Reload to apply", function() ReloadUI() end)
     reload:SetPoint("BOTTOMLEFT", 12, 12)
 
@@ -252,7 +261,23 @@ SlashCmdList.OLSENFOREVER = function() OlsenForever.Toggle() end
 
 local login = CreateFrame("Frame")
 login:RegisterEvent("PLAYER_LOGIN")
-login:SetScript("OnEvent", function()
+login:RegisterEvent("PLAYER_LOGOUT") -- also fires on a reload
+login:SetScript("OnEvent", function(_, event)
+    if event == "PLAYER_LOGOUT" then -- dev mode reopens the window on this tab
+        OlsenForeverDB.devOpen = window and window:IsShown() and current or nil
+        return
+    elseif event == "PLAYER_ENTERING_WORLD" then
+        login:UnregisterEvent(event)
+        C_Timer.After(0.5, function()
+            if not window then CreateWindow() end
+            for _, tab in ipairs(tabs) do
+                if tab.addon == login.reopen then Select(login.reopen) end
+            end
+            if not current then Select(ADDON) end -- that tab is gone
+            window:Show()
+        end)
+        return
+    end
     OlsenForeverDB = OlsenForeverDB or {}
     if OlsenForeverDB.guideButton == nil then
         -- Earlier versions always created the minimap table and enabled the guide button.
@@ -272,4 +297,11 @@ login:SetScript("OnEvent", function()
     })
     LibStub("LibDBIcon-1.0"):Register("OlsenForever", launcher, OlsenForeverDB.minimap)
     if guideButtonAtLogin then ns.InitGuideButton() end
+    local reopen = OlsenForeverDB.devMode and OlsenForeverDB.devOpen
+    OlsenForeverDB.devOpen = nil
+    if reopen then
+        -- Opened right at login, the game closes it again while it finishes loading.
+        login:RegisterEvent("PLAYER_ENTERING_WORLD")
+        login.reopen = reopen
+    end
 end)
