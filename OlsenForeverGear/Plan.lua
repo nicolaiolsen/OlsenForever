@@ -14,6 +14,7 @@ local OUTDONE = 1.2 -- how much better a later piece must be to end this one's u
 local AS_GOOD = 0.95 -- when a free piece makes buying pointless
 local RECENT = 2 -- days between your last scan and when a piece was last seen for sale
 local OPTIONS = 10 -- in the menu of a row
+local ALTERNATIVES = 2 -- other suggestions in a buyable row
 
 ns.SLOTS = { 1, 2, 3, 16, 5, 9, 10, 6, 7, 8, 11 }
 ns.SLOT_NAMES = { [1] = "Head", [2] = "Neck", [3] = "Shoulders", [16] = "Back", [5] = "Chest", [9] = "Wrists",
@@ -97,18 +98,16 @@ local function Bracket(level)
     return math.min(math.max(math.floor(level / 10), 1), 4)
 end
 
--- The level from which your class can wear a piece, false for never.
+-- The level from which your class can wear the armor, false for never.
+local function WearLevel(item, kind, level)
+    if ns.ONLY[item] and ns.ONLY[item] ~= class then return false end
+    local armor = kind:sub(1, 1)
+    if armor == "K" or armor == "N" or armor == "R" or WEARS[class]:find(armor) then return level end
+    return armor == WEARS_AT_40[class] and math.max(level, 40)
+end
+
 local function WornFrom(piece)
-    if piece.from == nil then
-        local armor = piece.kind:sub(1, 1)
-        if ns.ONLY[piece.item] and ns.ONLY[piece.item] ~= class then
-            piece.from = false
-        elseif armor == "K" or armor == "N" or armor == "R" or WEARS[class]:find(armor) then
-            piece.from = piece.level
-        else
-            piece.from = armor == WEARS_AT_40[class] and math.max(piece.level, 40)
-        end
-    end
+    if piece.from == nil then piece.from = WearLevel(piece.item, piece.kind, piece.level) end
     return piece.from
 end
 
@@ -133,35 +132,25 @@ end
 
 ---------------------------------------------------------------- What is for sale
 
-local offers -- [slot] = the pieces your class can wear that were for sale, nil until it is needed
-local free -- the same for what is not sold
-local scanned = {} -- [piece] = its price in your last scan
-local live = {} -- [key] = its price now, false for none left; only for what was looked up this visit
+local named, greens -- wearable pieces and green bases in the local catalogue
+local free -- [slot] = wearable pieces that are not sold
+local offers -- [slot] = wearable pieces seen in the scan, nil until it is needed
+local scanned = {} -- [piece] = its price in the scan
+local hasScan = false
 local best = {} -- [slot][level] = the best score within the price limit
 
-local function FindOffers()
-    offers, free = {}, {}
-    wipe(scanned)
-    for _, slot in ipairs(ns.SLOTS) do offers[slot], free[slot] = {}, {} end
-    local database, found, newest = Auctionator.Database, {}, nil
-    local function Look(piece, key)
-        local price = piece and WornFrom(piece) and database:GetPrice(key)
-        if not price or price <= 0 then return end
-        local age = database:GetPriceAge(key)
-        if not age then return end
-        tinsert(found, { piece = piece, age = age })
-        scanned[piece] = price
-        if not newest or age < newest then newest = age end
+local function Catalogue()
+    named, greens, free = {}, {}, {}
+    for _, slot in ipairs(ns.SLOTS) do free[slot] = {} end
+    for item in pairs(ns.ITEMS) do
+        local piece = ns.Piece(item)
+        local from = WornFrom(piece)
+        if from and from <= LAST then tinsert(named, piece) end
     end
-    for item in pairs(ns.ITEMS) do Look(ns.Piece(item), tostring(item)) end
-    for item in pairs(ns.GREENS) do
-        for suffix in pairs(ns.SUFFIXES) do
-            local key = "gr:" .. item .. ":" .. suffix
-            if database:GetPrice(key) then Look(ns.Piece(item, suffix), key) end
-        end
-    end
-    for _, offer in ipairs(found) do
-        if offer.age <= newest + RECENT then tinsert(offers[offer.piece.slot], offer.piece) end
+    for item, data in pairs(ns.GREENS) do
+        local _, kind, level = strsplit("|", data)
+        local from = WearLevel(item, kind, tonumber(level))
+        if from and from <= LAST then tinsert(greens, item) end
     end
     for item in pairs(ns.FREE) do
         local piece = ns.Piece(item)
@@ -173,10 +162,46 @@ local function FindOffers()
     end
 end
 
+local function FindOffers()
+    if not named then Catalogue() end
+    offers, hasScan = {}, false
+    wipe(scanned)
+    for _, slot in ipairs(ns.SLOTS) do offers[slot] = {} end
+    local database = Auctionator and Auctionator.Database
+    if not database then return end
+    local found, newest = {}, nil
+    local function Record(piece, price, age)
+        if not piece or not age then return end
+        WornFrom(piece)
+        tinsert(found, { piece = piece, price = price, age = age })
+        if not newest or age < newest then newest = age end
+    end
+    for _, piece in ipairs(named) do
+        local price = database:GetPrice(piece.key)
+        if price and price > 0 then Record(piece, price, database:GetPriceAge(piece.key)) end
+    end
+    for _, item in ipairs(greens) do
+        local prefix = "gr:" .. item .. ":"
+        for suffix in pairs(ns.SUFFIXES) do
+            local key = prefix .. suffix
+            local price = database:GetPrice(key)
+            -- Resolve suffix stats only for variants seen, using the same local piece data as owned gear.
+            if price and price > 0 then Record(ns.Piece(item, suffix), price, database:GetPriceAge(key)) end
+        end
+    end
+    hasScan = newest ~= nil
+    for _, offer in ipairs(found) do
+        if offer.age <= newest + RECENT then
+            local piece = offer.piece
+            scanned[piece] = offer.price
+            tinsert(offers[piece.slot], piece)
+        end
+    end
+end
+
 -- Looks at the last scan and the prices again.
 function ns.Forget()
     offers = nil
-    wipe(live)
     wipe(best)
 end
 
@@ -187,19 +212,13 @@ function ns.Reweigh()
 end
 
 function ns.Price(piece)
-    if live[piece.key] ~= nil then return live[piece.key] end
+    if not offers then FindOffers() end
     return scanned[piece] or false
 end
 
--- Takes over the prices the auction house has answered with.
-local function UpdateLive(rows)
-    for _, row in ipairs(rows) do
-        local price = Auction.Offer(row.item)
-        if price ~= nil and live[row.item] ~= price then
-            live[row.item] = price
-            wipe(best)
-        end
-    end
+function ns.HasScan()
+    if not offers then FindOffers() end
+    return hasScan
 end
 
 local function Limit(level)
@@ -223,14 +242,17 @@ local function Upgrades(slot, level, score, from)
 end
 
 -- The cheapest of the upgrades that gives nearly as much as the best one.
-local function Choose(upgrades, score, fits, nearly)
+local function Choose(upgrades, score, fits, nearly, taken)
+    local function Available(upgrade)
+        return not (taken and taken[upgrade.piece.key]) and fits(upgrade)
+    end
     local most = 0
     for _, upgrade in ipairs(upgrades) do
-        if fits(upgrade) then most = math.max(most, upgrade.score - score) end
+        if Available(upgrade) then most = math.max(most, upgrade.score - score) end
     end
     local pick
     for _, upgrade in ipairs(upgrades) do
-        if fits(upgrade) and upgrade.score - score >= most * (nearly or NEARLY) and (not pick or upgrade.price < pick.price
+        if Available(upgrade) and upgrade.score - score >= most * (nearly or NEARLY) and (not pick or upgrade.price < pick.price
             or upgrade.price == pick.price and (upgrade.score > pick.score
                 or upgrade.score == pick.score and upgrade.piece.key < pick.piece.key)) then
             pick = upgrade
@@ -277,9 +299,13 @@ end
 ---------------------------------------------------------------- What you have
 
 local owned = {}
+local mineByLevel = {} -- [level][slot], for this refresh
 
 -- Your best pieces for a slot at a level, the best one first.
 local function Mine(slot, level)
+    mineByLevel[level] = mineByLevel[level] or {}
+    local bySlot = mineByLevel[level]
+    if bySlot[slot] then return bySlot[slot] end
     local mine = {}
     for _, have in ipairs(owned) do
         local from = have.piece.slot == slot and WornFrom(have.piece)
@@ -288,6 +314,7 @@ local function Mine(slot, level)
         end
     end
     table.sort(mine, function(a, b) return a.score > b.score end)
+    bySlot[slot] = mine
     return mine
 end
 
@@ -316,47 +343,77 @@ local function Row(piece, fields)
     return fields
 end
 
+local function AddAlternatives(row, upgrades, score, fits, nearly, taken, makeRow)
+    row.alternatives = {}
+    taken[row.item] = true
+    for i = 1, ALTERNATIVES do
+        local pick = Choose(upgrades, score, fits, nearly, taken)
+        if not pick then break end
+        taken[pick.piece.key] = true
+        row.alternatives[i] = makeRow(pick, false)
+    end
+end
+
 -- What to buy now. Also returns the score each place then has.
-local function Now(level)
-    local rows, reached, taken = {}, {}, {}
+local function Now(level, taken)
+    local rows, reached, ranked = {}, {}, {}
+    local limit = Limit(level)
+    local function Fits(upgrade) return upgrade.price <= limit end
     for _, place in ipairs(Places(level)) do
         local score = place.mine and place.mine.score or 0
         reached[place.place] = score
         local upgrades = Upgrades(place.slot, level, score)
-        local limit, chosen = Limit(level), nil
+        local chosen
         for _, upgrade in ipairs(upgrades) do
             if upgrade.piece.key == ns.char.picks[place.place] and not taken[upgrade.piece.key] then chosen = upgrade end
         end
-        local function Fits(upgrade)
-            return upgrade.price <= limit and not taken[upgrade.piece.key]
-        end
-        local pick = chosen or Choose(upgrades, score, Fits)
+        local nearly
+        local pick = chosen or Choose(upgrades, score, Fits, nearly, taken)
         local lasts = pick and LastsTo(pick.piece, level)
         if pick and not chosen and lasts <= level + 1 and lasts < LAST then
-            pick = Choose(upgrades, score, Fits, BRIEFLY)
+            nearly = BRIEFLY
+            pick = Choose(upgrades, score, Fits, nearly, taken)
         end
         if pick then
             taken[pick.piece.key] = true
             reached[place.place] = pick.score
-            tinsert(rows, Row(pick.piece, { place = place.place, mine = place.mine, picked = chosen ~= nil,
-                lasts = LastsTo(pick.piece, level), free = FreeInstead(pick.piece, level) }))
+            local function MakeRow(upgrade, picked)
+                local piece = upgrade.piece
+                return Row(piece, { place = place.place, mine = place.mine, picked = picked,
+                    lasts = LastsTo(piece, level), free = FreeInstead(piece, level) })
+            end
+            local row = MakeRow(pick, chosen ~= nil)
+            tinsert(rows, row)
+            tinsert(ranked, { row = row, upgrades = upgrades, score = score, nearly = nearly, makeRow = MakeRow })
         end
+    end
+    -- Reserve both primary rings before handing out alternatives for either place.
+    for _, rank in ipairs(ranked) do
+        AddAlternatives(rank.row, rank.upgrades, rank.score, Fits, rank.nearly, taken, rank.makeRow)
     end
     return rows, reached
 end
 
 -- What becomes better than all that within the next levels.
-local function Coming(level, reached)
+local function Coming(level, reached, taken)
     local rows, ahead = {}, math.min(level + AHEAD, LAST)
     local limit = Limit(ahead)
+    local function Fits(upgrade) return upgrade.price <= limit end
     for _, place in ipairs(Places(ahead)) do
         if place.place ~= 12 then
             -- weighed at the later level, which can be in another bracket
             local score = math.max(place.mine and place.mine.score or 0, reached[place.place] or 0)
-            local pick = Choose(Upgrades(place.slot, ahead, score, level + 1), score, function(upgrade)
-                return upgrade.price <= limit
-            end)
-            if pick then tinsert(rows, Row(pick.piece, { level = pick.piece.from, mine = place.mine, lasts = LastsTo(pick.piece, ahead) })) end
+            local upgrades = Upgrades(place.slot, ahead, score, level + 1)
+            local pick = Choose(upgrades, score, Fits, nil, taken)
+            if pick then
+                local function MakeRow(upgrade)
+                    local piece = upgrade.piece
+                    return Row(piece, { level = piece.from, mine = place.mine, lasts = LastsTo(piece, ahead) })
+                end
+                local row = MakeRow(pick)
+                AddAlternatives(row, upgrades, score, Fits, nil, taken, MakeRow)
+                tinsert(rows, row)
+            end
         end
     end
     table.sort(rows, function(a, b)
@@ -367,13 +424,23 @@ local function Coming(level, reached)
 end
 
 -- What is better still, but above the price limit.
-local function Expensive(level, reached)
+local function Expensive(level, reached, taken)
     local rows, limit = {}, Limit(level)
+    local function Fits(upgrade) return upgrade.price > limit end
     for _, place in ipairs(Places(level)) do
         if place.place ~= 12 then
             local score = reached[place.place]
-            local pick = Choose(Upgrades(place.slot, level, score), score, function(upgrade) return upgrade.price > limit end)
-            if pick then tinsert(rows, Row(pick.piece, { mine = place.mine, lasts = LastsTo(pick.piece, level) })) end
+            local upgrades = Upgrades(place.slot, level, score)
+            local pick = Choose(upgrades, score, Fits, nil, taken)
+            if pick then
+                local function MakeRow(upgrade)
+                    local piece = upgrade.piece
+                    return Row(piece, { mine = place.mine, lasts = LastsTo(piece, level) })
+                end
+                local row = MakeRow(pick)
+                AddAlternatives(row, upgrades, score, Fits, nil, taken, MakeRow)
+                tinsert(rows, row)
+            end
         end
     end
     return rows
@@ -414,21 +481,21 @@ local function Free(level)
     return { { title = "At your level", items = now }, { title = "Soon", items = soon } }
 end
 
--- What the page shows: the list for now, the groups on the right, and all rows that can be bought.
--- `shown` are the rows it showed last, whose prices may have come in.
-function ns.Lists(view, shown)
+-- What the page shows: the list for now, the groups on the right, and the primary buyable rows.
+function ns.Lists(view)
     if not offers then FindOffers() end
-    UpdateLive(shown)
     owned = ns.Collect()
+    wipe(mineByLevel)
     local level = UnitLevel("player")
-    local now, reached = {}, {}
-    if level >= FIRST and level <= LAST then now, reached = Now(level) end
+    local now, reached, taken = {}, {}, {}
+    if level >= FIRST and level <= LAST then now, reached = Now(level, taken) end
     local groups = {}
     if level <= LAST and level + AHEAD >= FIRST then
         if view == "free" then
             groups = Free(level)
         else
-            groups = { { items = view == "coming" and Coming(level, reached) or level >= FIRST and Expensive(level, reached) or {} } }
+            groups = { { items = view == "coming" and Coming(level, reached, taken)
+                or level >= FIRST and Expensive(level, reached, taken) or {} } }
         end
     end
     local all, filled = {}, {}
@@ -437,9 +504,13 @@ function ns.Lists(view, shown)
         if #group.items > 0 then tinsert(filled, group) end
         for _, row in ipairs(view ~= "free" and group.items or {}) do tinsert(all, row) end
     end
-    for _, row in ipairs(all) do
+    local function Register(row)
         local piece = row.piece
         Auction.AddGear(piece.key, piece.item, piece.base, piece.name, scanned[piece])
+    end
+    for _, row in ipairs(all) do
+        Register(row)
+        for _, alternative in ipairs(row.alternatives or {}) do Register(alternative) end
     end
     return now, filled, all
 end

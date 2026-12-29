@@ -72,9 +72,17 @@ local function CancelPurchase(why)
     buying, message = nil, why
 end
 
+-- A submitted gear bid is not proof of delivery. Never create a saved purchase on silence.
+local function GearUnanswered()
+    local why = "No answer for " .. Name(buying.item) .. ". Check your mail before trying again."
+    print("Olsen Forever: " .. why)
+    CancelPurchase(why)
+end
+
 function ns.SetAuctionOpen(open)
     if buying then
-        if buying.confirmed then Bought() else CancelPurchase() end
+        if gear[buying.item] then GearUnanswered()
+        elseif buying.confirmed then Bought() else CancelPurchase() end
     end
     isOpen, message, current, lookup = open, nil, nil, nil
     wipe(wants)
@@ -98,8 +106,8 @@ end
 -- Makes one version of a piece of gear known for this visit: its item number, the item's name, the
 -- name with the suffix, and the price of your last scan.
 function Auction.AddGear(key, item, base, name, price)
-    if not isOpen or gear[key] then return end
-    gear[key] = { item = item, base = base, name = name }
+    if not isOpen then return end
+    gear[key] = gear[key] or { item = item, base = base, name = name }
     usual[key] = price
 end
 
@@ -163,6 +171,10 @@ function Auction.Update(client, key, list, all)
     if not isOpen then return end
     if buying then
         if GetTime() - buying.at < PATIENCE then return end
+        if gear[buying.item] then
+            GearUnanswered()
+            return
+        end
         if buying.confirmed then
             print("Olsen Forever: no answer for the last purchase. Check your mail before buying more " .. Name(buying.item) .. ".")
             Bought()
@@ -181,6 +193,7 @@ function Auction.Update(client, key, list, all)
         end
     end
 
+    if client.manual then return end -- Gear advances its own finite queue, only after Search.
     if lookup and GetTime() - lookup.at <= PATIENCE then return end
     lookup = nil
     if current and LookUp(current) or not all then return end
@@ -242,10 +255,32 @@ function ns.OnBrowseResults()
 end
 ns.OnItemName = ReadBrowse
 
--- What the auction house wants for a piece of gear: nil before it answered, false if there is none.
-function Auction.Offer(key)
-    local quote = quotes[key]
-    if quote then return quote.amount > 0 and quote.total end
+-- Gear never starts a search from a redraw or an expired Buy button.
+function Auction.ResetGear(client)
+    if holder ~= client then return end
+    DropLookup()
+    for id in pairs(gear) do
+        Forget(id)
+        versions[id] = nil
+    end
+    message = nil
+end
+
+function Auction.Busy()
+    return buying ~= nil
+end
+
+function Auction.CheckGear(client, id, pause)
+    if holder ~= client or buying or not isOpen then return end
+    if lookup and lookup.item ~= id then DropLookup() end
+    if not id or not gear[id] or not wants[id] then return end
+    if HasQuote(id) then return quotes[id].amount > 0 and "found" or "missing" end
+    if lookup then
+        if GetTime() - lookup.at <= PATIENCE then return end
+        DropLookup()
+        return "timeout"
+    end
+    if not pause then LookUp(id) end
 end
 
 function ns.OnAuctionResults(id)
@@ -282,19 +317,26 @@ local function IsVersion(id, offer)
     return not name or name == gear[id].name
 end
 
--- The same for what does not stack: the cheapest auction.
-function ns.OnSingleResults(itemKey)
-    local id = KeyOf(itemKey)
-    if not isOpen or not wants[id] or not IsSingle(id) or buying and buying.item == id then return end
+local function Cheapest(id, itemKey)
     local best
     for i = 1, C_AuctionHouse.GetNumItemSearchResults(itemKey) do
         local offer = C_AuctionHouse.GetItemSearchResultInfo(itemKey, i)
         local price = offer and offer.buyoutAmount or 0
-        if price > 0 and (offer.quantity or 1) == 1 and not offer.containsOwnerItem and not gone[offer.auctionID] and IsVersion(id, offer)
+        if price > 0 and (not gear[id] or offer.auctionID) and (offer.quantity or 1) == 1
+            and not offer.containsOwnerItem and not gone[offer.auctionID] and IsVersion(id, offer)
             and (not best or price < best.buyoutAmount) then
             best = offer
         end
     end
+    return best
+end
+
+-- The same for what does not stack: the cheapest auction.
+function ns.OnSingleResults(itemKey)
+    local id = KeyOf(itemKey)
+    if gear[id] and (not lookup or lookup.item ~= id) then return end
+    if not isOpen or not wants[id] or not IsSingle(id) or buying and buying.item == id then return end
+    local best = Cheapest(id, itemKey)
     local price = best and best.buyoutAmount
     SetQuote(id, best and 1 or 0, price or 0, price, best and best.auctionID)
 end
@@ -382,11 +424,23 @@ function Auction.Press(client, key, id, one)
     if not quote or not one and quote.wanted == 0 then return end
     message = nil
     if quote.amount == 0 or GetTime() - quote.at > FRESH then
-        message = quote.amount > 0 and "That price was old. Checking again." or nil
+        message = gear[id] and "That price expired. Refresh prices." or quote.amount > 0 and "That price was old. Checking again." or nil
         Forget(id)
         return
     end
     if quote.total > GetMoney() then return end
+    if gear[id] then
+        if not C_AuctionHouse.IsThrottledMessageSystemReady() then
+            message = "Auction house busy. Press Buy again when ready."
+            return
+        end
+        local offer = versions[id] and Cheapest(id, versions[id])
+        if not offer or offer.auctionID ~= quote.auction or offer.buyoutAmount ~= quote.total then
+            Forget(id)
+            message = "The listing changed. Refresh prices before buying."
+            return
+        end
+    end
     if Times(id, quote) >= PRICEY and agreed[id] ~= quote then
         agreed[id] = quote
         return
@@ -443,7 +497,8 @@ end
 function ns.OnAuctionError()
     if not (buying and buying.single) then return end
     gone[buying.auction] = true
-    CancelPurchase("The auction house refused, so nothing was bought. Checking for another.")
+    CancelPurchase(gear[buying.item] and "The auction house refused. Refresh prices before buying."
+        or "The auction house refused, so nothing was bought. Checking for another.")
 end
 
 ---------------------------------------------------------------- Events, for the mailbox too

@@ -72,7 +72,8 @@ Change the status to `stable` when the module is ready to ship. This includes it
 ## Main addon files
 
 - `Sounds.lua`: the alert sounds and the dropdown for choosing one
-- `Widgets.lua`: the rows and controls settings pages are made of
+- `Widgets.lua`: the rows and controls settings pages are made of, and the price buttons
+- `Media/Spinner.tga`: the ring a price button turns while a price comes in or a purchase runs. White, so it takes the accent colour
 - `Window.lua`: the window, tabs, on/off switches and minimap icon
 - `Mail.lua`: the items the modules buy, and how many wait in the mailbox
 - `Auction.lua`: buying from the auction house, one module at a time

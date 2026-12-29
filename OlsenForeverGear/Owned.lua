@@ -158,21 +158,31 @@ end
 -- Remembers a purchase until it shows up.
 function ns.OnBought(_, key)
     local _, count = ns.Collect()
-    ns.char.bought[key] = { had = count[key] or 0, at = GetServerTime() }
+    ns.char.bought[key] = { had = count[key] or 0, at = GetServerTime(), confirmed = true }
 end
 
 -- Notes which gear waits in the mailbox. Call it while that is open.
 function ns.ScanMail()
     wipe(ns.char.mail)
-    for i = 1, (GetInboxNumItems()) do
+    local shown, total = GetInboxNumItems()
+    local complete = (total or shown) <= shown
+    for i = 1, shown do
         local _, _, _, _, _, toPay = GetInboxHeaderInfo(i)
+        if toPay == nil then complete = false end
         for slot = 1, (toPay or 0) == 0 and (ATTACHMENTS_MAX_RECEIVE or 16) or 0 do
             local link = GetInboxItemLink(i, slot)
+            if not link and GetInboxItem(i, slot) then complete = false end
             local piece = link and PieceOfLink(link)
             if piece then
                 tinsert(ns.char.mail, link)
                 ns.char.bought[piece.key] = nil
             end
+        end
+    end
+    -- Older versions also saved timed-out bids. Reconcile only after allowing for delivery.
+    if complete then
+        for key, bought in pairs(ns.char.bought) do
+            if not bought.confirmed and GetServerTime() - bought.at >= 120 then ns.char.bought[key] = nil end
         end
     end
 end

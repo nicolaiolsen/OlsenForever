@@ -17,7 +17,8 @@ local STAT_NAMES = { { "str", "Str" }, { "agi", "Agi" }, { "sta", "Sta" }, { "in
     { "ap", "AP" }, { "sp", "SP" }, { "heal", "Healing" }, { "ar", "Arcane" }, { "fi", "Fire" }, { "fr", "Frost" },
     { "ho", "Holy" }, { "na", "Nature" }, { "sh", "Shadow" }, { "mp5", "Mp5" }, { "crit", "% Crit" } }
 
-local client = { name = "the Gear page", onBought = ns.OnBought }
+local client = ns.client
+local hoverUntil = 0
 local page, left, right
 local view = "coming"
 local choices = {} -- the buttons at the top
@@ -54,7 +55,7 @@ local function OpenOptions(row)
         root:CreateRadio("What is suggested", IsSelected, Select, false)
         for _, option in ipairs(ns.Options(entry)) do
             local piece = option.piece
-            local text = ("|T%s:14|t %s   |cffadadad%s|r   %s%s"):format(C_Item.GetItemIconByID(piece.item) or 134400,
+            local text = ("|T%s:14|t %s   |cffadadad%s|r   ~%s%s"):format(C_Item.GetItemIconByID(piece.item) or 134400,
                 piece.name, StatText(piece), UI.Coins(option.price), piece.key == entry.item and " (now)" or "")
             root:CreateRadio(text, IsSelected, Select, piece.key):SetTooltip(function(tooltip)
                 tooltip:SetHyperlink(piece.link)
@@ -85,6 +86,10 @@ local function CreateRow(parent)
         ns.Refresh()
     end)
     row.buy:SetPoint("RIGHT")
+    -- Give a click priority without stalling the queue under a stationary mouse.
+    row.buy:HookScript("OnEnter", function(self)
+        if self:IsEnabled() then hoverUntil = GetTime() + 1 end
+    end)
 
     local function Line(size, color, y)
         local text = UI.Text(row, size, color)
@@ -115,11 +120,17 @@ end
 
 local WHERE = { bags = " (in your bags)", mail = " (in the mail)" }
 
-local function FillBuy(row, entry)
+local function FillBuy(row, entry, state)
+    row.buy:SetShown(entry.short ~= nil)
+    if not entry.short then return end
     local text, usable, high, _, total = Auction.ItemState(client, entry.item)
-    row.buy:SetShown(entry.short ~= nil and text ~= nil)
-    if not text then return end
-    if text == "Sure?" then
+    if text == "Buying" or state == "searching" and not Auction.Busy() then
+        row.buy:Fill("...", "", false) -- the button turns its ring
+    elseif state == "missing" or state == "timeout" then
+        row.buy:Fill(state == "missing" and "Unavailable" or "No reply", "", false)
+    elseif state ~= "found" or not total then
+        row.buy:Fill("Estimate", "~" .. UI.Coins(ns.Price(entry.piece)), false)
+    elseif text == "Sure?" then
         row.buy:Fill(text, UI.Coins(total), usable, high)
     else
         row.buy:Fill("Buy", text, usable, high)
@@ -150,14 +161,20 @@ local function FillNote(row, entry)
     if entry.place then tinsert(hints, "Right-click for a cheaper or better one") end
 end
 
-local function FillRow(row, entry)
+local function FillRow(row, primary)
+    local entry, state, alternativeFor = ns.Display(primary)
     row.entry = entry
     row.icon:SetTexture(C_Item.GetItemIconByID(entry.piece.item))
     row.name:SetText(entry.piece.name)
     row.stats:SetText((entry.level and "Level " .. entry.level .. ", " or "") .. StatText(entry.piece)
         .. (entry.picked and ", chosen" or ""))
-    FillBuy(row, entry)
+    FillBuy(row, entry, state)
     FillNote(row, entry)
+    if alternativeFor then
+        row.note:SetText("Alternative for " .. alternativeFor)
+        Paint(row.note, WARN)
+        tinsert(row.hints, 1, alternativeFor .. " was unavailable. Showing an alternative.")
+    end
     for _, text in ipairs({ row.name, row.stats, row.note }) do -- they get the room of a hidden button
         text:SetPoint("RIGHT", row, "RIGHT", entry.short and -BUY - 8 or 0, text.y)
     end
@@ -210,6 +227,8 @@ end
 local function CreateChoices()
     for i, spec in ipairs(VIEWS) do
         local button = UI.CreateButton(page, 112, spec[2], function()
+            if view == spec[1] then return end
+            ns.ResetSearch()
             view = spec[1]
             right.offset = 0
             ns.Refresh()
@@ -229,6 +248,11 @@ function ns.BuildPage(frame)
     right:SetPoint("TOPLEFT", page, "TOP", PAD / 2, -TOP)
     right:SetPoint("BOTTOMRIGHT", -PAD, 34)
     CreateChoices()
+    page.search = UI.CreateButton(page, 128, "Search gear", function()
+        ns.StartSearch(shown)
+        ns.Refresh()
+    end)
+    page.search:SetPoint("TOPRIGHT", page, "TOP", -PAD / 2, -PAD + 4)
     page.title = UI.Text(page, 13, UI.ACCENT)
     page.title:SetPoint("TOPLEFT", PAD, -PAD - 2)
     page.note = UI.Text(page, 12, WARN)
@@ -236,11 +260,16 @@ function ns.BuildPage(frame)
 
     page:HookScript("OnShow", function()
         Auction.Claim(client)
+        ns.ResetSearch()
         ns.Forget() -- there may be a new scan
         shown = {}
         ns.Refresh()
     end)
-    page:HookScript("OnHide", function() Auction.Release(client) end)
+    page:HookScript("OnHide", function()
+        hoverUntil = 0
+        ns.ResetSearch()
+        Auction.Release(client)
+    end)
     page:HookScript("OnUpdate", function(self, elapsed)
         self.wait = (self.wait or 0) + elapsed
         if self.wait >= 0.5 then ns.Refresh() end
@@ -251,12 +280,16 @@ function ns.Refresh()
     if not (page and page:IsVisible()) then return end
     page.wait = 0
     local level = UnitLevel("player")
-    local now, groups, all = ns.Lists(view, shown)
+    local now, groups, all = ns.Lists(view)
     shown = all
-    Auction.Update(client, "gear", all, true)
+    ns.UpdateSearch(all, GetTime() < hoverUntil)
+    local label, ready = ns.SearchState()
+    page.search.label:SetText(label)
+    page.search:SetEnabled(ready and #all > 0)
+    page.search.label:SetAlpha(page.search:IsEnabled() and 1 or 0.5)
     page.title:SetText(("Better gear at level %d"):format(level))
-    FillColumn(left, { { items = now } }, ns.Covers(level) and "Nothing worth buying at your level"
-        or "This page covers levels 10 to 49")
+    FillColumn(left, { { items = now } }, not ns.Covers(level) and "This page covers levels 10 to 49"
+        or not ns.HasScan() and "Scan with Auctionator to see prices" or "Nothing worth buying at your level")
     FillColumn(right, groups, EMPTY[view])
     for _, button in ipairs(choices) do UI.SetLit(button, button.view == view) end
     local _, _, remark = Auction.State(client, "gear")

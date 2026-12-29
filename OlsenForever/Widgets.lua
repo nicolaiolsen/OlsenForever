@@ -128,10 +128,26 @@ function ns.CreateSwitch(parent, get, onClick)
     return pill
 end
 
--- A button with two lines: what it does on top, the price below.
+-- A button with two lines: what it does on top, the price below. While a price is coming in
+-- ("...") or a purchase runs ("Buying"), a ring turns in their place.
 local PriceButton = {}
+local SPINNER = "Interface\\AddOns\\OlsenForever\\Media\\Spinner.tga" -- white, so it takes the accent
+local WAITING = { ["..."] = true, Buying = true }
+
+function PriceButton:Spin(on)
+    self.label:SetShown(not on)
+    self.price:SetShown(not on)
+    self.spinner:SetShown(on)
+    if not on then
+        self.spin:Stop()
+    elseif not self.spin:IsPlaying() then
+        self.spinner:SetVertexColor(ns.ACCENT[1], ns.ACCENT[2], ns.ACCENT[3]) -- EllesmereUI's may come later
+        self.spin:Play()
+    end
+end
 
 function PriceButton:Fill(label, price, usable, high)
+    self:Spin(WAITING[label] or WAITING[price] or false)
     self.label:SetText(label)
     self.price:SetText(price)
     local color = high and { 1, 0.8, 0.35 } or ns.TEXT
@@ -148,6 +164,22 @@ function ns.CreatePriceButton(parent, width, height, onClick)
     button.label:SetPoint("CENTER", 0, 7)
     button.price = ns.Text(button, 11, ns.TEXT)
     button.price:SetPoint("CENTER", 0, -7)
+    -- Drawn at 64 px and filtered smoothly, so the thin ring stays whole this small.
+    local spinner = button:CreateTexture(nil, "OVERLAY")
+    spinner:SetTexture(SPINNER, "CLAMP", "CLAMP", "TRILINEAR")
+    spinner:SetSnapToPixelGrid(false)
+    spinner:SetTexelSnappingBias(0)
+    local size = math.min(28, height - 6)
+    spinner:SetSize(size, size)
+    spinner:SetPoint("CENTER")
+    spinner:Hide()
+    button.spinner = spinner
+    button.spin = spinner:CreateAnimationGroup()
+    button.spin:SetLooping("REPEAT")
+    local turn = button.spin:CreateAnimation("Rotation")
+    turn:SetDegrees(-360) -- clockwise, the bright end first
+    turn:SetDuration(1)
+    button:HookScript("OnHide", function(self) self.spin:Stop() end)
     return button
 end
 

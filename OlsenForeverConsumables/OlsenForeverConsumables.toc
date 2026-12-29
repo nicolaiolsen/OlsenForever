@@ -3,7 +3,7 @@
 ## Notes: A page in the auction house with the consumables for your class and level. Buy them one by one or press Buy all.
 ## Author: Olsen Forever
 ## Category: Olsen Forever
-## Version: 1.10.0
+## Version: 1.11.0
 ## DefaultState: disabled
 ## IconTexture: Interface\Icons\INV_Potion_77
 ## Dependencies: OlsenForever, Auctionator
