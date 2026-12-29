@@ -77,11 +77,15 @@ local function IsUnmetRequirement(line)
     return c and c.r > 0.9 and c.g < 0.2 and c.b < 0.2
 end
 
+function ns.IsFoodOrDrink(id)
+    local _, _, _, _, _, classID, subClassID = C_Item.GetItemInfoInstant(id)
+    return classID == CONSUMABLE and subClassID == FOOD_AND_DRINK
+end
+
 -- Returns { id, food = amount, drink = amount, conjured }, or nil if the item is not
 -- eligible. The second value is true when the game has not loaded the item yet.
-local function Inspect(id)
-    local _, _, _, _, _, classID, subClassID = C_Item.GetItemInfoInstant(id)
-    if classID ~= CONSUMABLE or subClassID ~= FOOD_AND_DRINK then return nil end
+function ns.Inspect(id)
+    if not ns.IsFoodOrDrink(id) then return nil end
 
     local name, _, _, _, minLevel = C_Item.GetItemInfo(id)
     local data = C_TooltipInfo.GetItemByID(id)
@@ -128,7 +132,7 @@ function ns.FindItems()
             local id = C_Container.GetContainerItemID(bag, slot)
             if id and not seen[id] then
                 seen[id] = true
-                local item, wait = Inspect(id)
+                local item, wait = ns.Inspect(id)
                 loading = loading or wait or false
                 items[#items + 1] = item
             end

@@ -7,6 +7,7 @@ ns.RefreshOptions = OlsenForever.RegisterModule(ADDON, {
         page:AddRow("Spacing"):AddSlider(ns.db, "spacing", 0, 40, ns.Update)
         page:AddRow("Vertical"):AddSwitch(ns.db, "vertical", ns.Update)
         page:AddRow("Lock position"):AddSwitch(ns.db, "locked", ns.Update)
+        page:AddRow("Stock up at vendors"):AddSwitch(ns.db, "stock", ns.UpdateStock)
     end,
 })
 

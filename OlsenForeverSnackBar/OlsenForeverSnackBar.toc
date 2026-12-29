@@ -3,7 +3,7 @@
 ## Notes: Two buttons: the best food and the best drink in your bags. Shift+right-click to choose another. Never picks buff food. /snackbar for options.
 ## Author: Olsen Forever
 ## Category: Olsen Forever
-## Version: 1.4.1
+## Version: 1.6.0
 ## IconTexture: Interface\Icons\INV_Misc_Food_15
 ## Dependencies: OlsenForever
 ## X-OlsenForever-Module: Snack Bar
@@ -13,4 +13,5 @@
 Picker.lua
 Core.lua
 List.lua
+Stock.lua
 Menu.lua

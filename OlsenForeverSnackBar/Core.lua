@@ -2,7 +2,7 @@
 -- one update runs when it ends.
 local _, ns = ...
 
-local DEFAULTS = { size = 36, spacing = 4, vertical = false, locked = false }
+local DEFAULTS = { size = 36, spacing = 4, vertical = false, locked = false, stock = true }
 local MAX_RETRIES = 10
 local PAUSE = 0.5 -- seconds before the same button eats or drinks again
 
@@ -288,7 +288,7 @@ local function LoadSettings()
     end
     ns.db = db
     OlsenForeverSnackBarCharDB = OlsenForeverSnackBarCharDB or {}
-    ns.picked = OlsenForeverSnackBarCharDB -- food and drink: the item IDs this character picked
+    ns.picked = OlsenForeverSnackBarCharDB -- food, drink: the item IDs this character picked; vendors: see Stock.lua
 end
 
 local refusals = CreateFrame("Frame")
