@@ -14,7 +14,7 @@ ns.KINDS = {
 
 -- Hours played per level at 1-9, 10-19, ... 50-59, from section 13 of consumables-progression.md.
 ns.HOURS = { 0.3, 0.8, 1.5, 2.5, 3.5, 4.5 }
-ns.MOST_HOURS = 5 -- of play to buy for, as you pass a town before then; a setting
+ns.MOST_HOURS = 3 -- Default hours of play to buy for on a new character.
 
 -- Items that replace each other, the ranks of a type, weakest first: { item, level, name, endgame }.
 -- Endgame ranks are the expensive ones from level 50 up. They are never recommended, so the rank

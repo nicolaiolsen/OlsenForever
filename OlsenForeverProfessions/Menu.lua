@@ -1,7 +1,7 @@
 -- The Professions tab in the Olsen Forever window, startup and events.
 local ADDON, ns = ...
 
-local DEFAULTS = { bracers = true, auto = true, arrow = true, playSound = true, sound = "Map Ping" }
+local DEFAULTS = { bracers = true, auto = true, arrow = true, playSound = true, sound = "BigWigs: Ready Check" }
 
 OlsenForever.RegisterModule(ADDON, {
     build = function(page)

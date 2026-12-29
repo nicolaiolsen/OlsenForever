@@ -4,11 +4,11 @@ local ADDON = ...
 
 -- Every food's Well Fed is a spell of its own, but they share the name. This ID is only
 -- used for that name and the icon.
-local WELL_FED = { id = 19705, name = "Well Fed", toast = "WELL FED", color = { 0.3, 1, 0.3 }, sound = "Weapon Oil" }
+local WELL_FED = { id = 19705, name = "Well Fed", toast = "WELL FED", color = { 0.3, 1, 0.3 }, sound = "BigWigs: Info" }
 
 local BUFFS = {
     { id = 22888, name = "Rallying Cry of the Dragonslayer", toast = "RALLYING CRY", color = { 1, 0.6, 0.1 }, sound = "BigWigs: Flag Taken (PvP)" },
-    { id = 16609, name = "Warchief's Blessing", toast = "WARCHIEF'S BLESSING", color = { 1, 0.25, 0.2 }, sound = "Raid Warning" },
+    { id = 16609, name = "Warchief's Blessing", toast = "WARCHIEF'S BLESSING", color = { 1, 0.25, 0.2 }, sound = "Raid Warning", playSound = false },
     WELL_FED,
 }
 
@@ -266,7 +266,7 @@ local function LoadSettings()
     db.buffs = db.buffs or {}
     for _, buff in ipairs(BUFFS) do
         db.buffs[buff.id] = db.buffs[buff.id]
-            or { playSound = true, sound = buff.sound, showToast = true }
+            or { playSound = buff.playSound ~= false, sound = buff.sound, showToast = true }
     end
 end
 

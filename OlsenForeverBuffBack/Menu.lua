@@ -1,7 +1,7 @@
 -- The Buff Back tab in the Olsen Forever window, and startup.
 local ADDON, ns = ...
 
-local DEFAULTS = { x = 200, y = -40, seconds = 5, playSound = true, sound = "Map Ping", group = true, trades = true, timerBar = true }
+local DEFAULTS = { x = 200, y = -40, seconds = 5, playSound = true, sound = "BigWigs: Info", group = true, trades = true, timerBar = true }
 local SECONDS = { 3, 5, 8, 10, 15 }
 
 ---------------------------------------------------------------- Test

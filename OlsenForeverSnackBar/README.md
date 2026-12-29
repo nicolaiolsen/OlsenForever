@@ -14,7 +14,7 @@ A small WoW Forever addon with two buttons: the best food and the best drink in 
 - Nothing refreshes in combat. It updates once when the fight ends.
 
 Open the Olsen Forever window or type `/snackbar` for icon size, spacing, direction, position lock and the vendor panel.
-The buttons only work while the position is locked.
+The bar starts unlocked so you can move it. Lock its position to use the buttons.
 
 ## Files
 

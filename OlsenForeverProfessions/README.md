@@ -2,6 +2,8 @@
 
 **Experimental.** Available from source only and off by default. Some features may be incomplete. Open `/of`, switch on **Professions**, choose **Enable anyway**, then click **Reload to apply**.
 
+The default batch completion sound is **BigWigs: Ready Check**. If that sound is unavailable, Map Ping plays instead.
+
 Part of [Olsen Forever](../README.md); needs the main `OlsenForever` addon.
 
 A guide window that levels Blacksmithing and Engineering from 1 to 225, and Tailoring and Enchanting from 150 to 225. It follows Wowhead's "Easiest" guides for WoW Forever, except where noted below. The menu at the top picks the profession, with your own first.

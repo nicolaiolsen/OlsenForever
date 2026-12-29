@@ -2,6 +2,8 @@
 
 Off by default on new installs. Open `/of`, turn on **Buff Back** and click **Reload to apply**.
 
+The default alert uses **BigWigs: Info**. If that sound is unavailable, Map Ping plays instead.
+
 Part of [Olsen Forever](../README.md); needs the main `OlsenForever` addon.
 
 A small WoW Forever addon that shows who just buffed you, with a button for each buff you can give back and one to thank them.
