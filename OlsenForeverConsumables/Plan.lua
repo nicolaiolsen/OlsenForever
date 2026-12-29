@@ -18,10 +18,44 @@ function ns.HasList()
     return ns.CLASSES[class] ~= nil
 end
 
+local function StoneFor(weapon)
+    return SHARP[weapon and select(7, C_Item.GetItemInfoInstant(weapon))] and "sharpStone" or "bluntStone"
+end
+
+-- The weapons you hold: the main hand, and the off-hand if it holds a weapon (not a shield or
+-- a held-in-off-hand item).
+local function Weapons()
+    local weapons = {}
+    for _, slot in ipairs({ INVSLOT_MAINHAND or 16, INVSLOT_OFFHAND or 17 }) do
+        local item = GetInventoryItemID("player", slot)
+        if item and select(6, C_Item.GetItemInfoInstant(item)) == (Enum.ItemClass and Enum.ItemClass.Weapon or 2) then
+            tinsert(weapons, item)
+        end
+    end
+    return weapons
+end
+
+-- The weapon stone chains your weapons take, with how many weapons each: { name, weapons }.
+-- Without a weapon it is weightstones for one.
+local function StoneChains()
+    local chains, byName = {}, {}
+    for _, weapon in ipairs(Weapons()) do
+        local name = StoneFor(weapon)
+        if byName[name] then
+            byName[name][2] = byName[name][2] + 1
+        else
+            byName[name] = { name, 1 }
+            tinsert(chains, byName[name])
+        end
+    end
+    if #chains == 0 then chains[1] = { "bluntStone", 1 } end
+    return chains
+end
+
+-- The stone chain follows the main hand; the lists add the off-hand's with StoneChains.
 local function Chain(name)
     if name == "stone" then
-        local weapon = GetInventoryItemID("player", INVSLOT_MAINHAND or 16)
-        name = SHARP[weapon and select(7, C_Item.GetItemInfoInstant(weapon))] and "sharpStone" or "bluntStone"
+        name = StoneFor(GetInventoryItemID("player", INVSLOT_MAINHAND or 16))
     end
     return ns.CHAINS[name]
 end
@@ -102,13 +136,14 @@ local function Stack(item)
 end
 
 -- Enough until the next version takes over, for at most the hours you set and at most a
--- full stack.
-local function Estimate(item, level, untilLevel)
+-- full stack. Weapon items count once per weapon they go on.
+local function Estimate(item, level, untilLevel, weapons)
     local hours = ns.char.hours
     if level < MAX_LEVEL then
         hours = math.min(hours, HoursUntil(math.max(level, ns.LEVEL_OF[item]), untilLevel or MAX_LEVEL))
     end
-    local amount = math.max(math.ceil(hours * ns.KINDS[ns.KIND_OF[item]].perHour - 0.001), 1)
+    local perHour = ns.KINDS[ns.KIND_OF[item]].perHour * (weapons or 1)
+    local amount = math.max(math.ceil(hours * perHour - 0.001), 1)
     return math.min(amount, Stack(item))
 end
 
@@ -152,8 +187,9 @@ end
 -- rank for sale), best (the same if it is on your list), and coming (rows for the later levels).
 -- untilLevel is when the next rank takes over. Coming rows with a tag are not going to be used
 -- by themselves: endgame ranks, those never for sale, and those above the one you picked.
-local function Look(name, level)
-    local chain, use, choice = Chain(name), Listed(name) or {}, Choices()[name]
+-- `stone` is the stone chain to use for "stone", and weapons how many weapons the rows are for.
+local function Look(name, level, stone, weapons)
+    local chain, use, choice = stone and ns.CHAINS[stone] or Chain(name), Listed(name) or {}, Choices()[name]
     local onList, from, to = choice, 1, MAX_LEVEL
     if choice == nil then
         onList, from = use[1] ~= nil and not Covered(name), use.from or 1
@@ -175,7 +211,7 @@ local function Look(name, level)
         for j = i + 1, last do
             if j == pick or suggested(chain[j]) then ends = math.min(ends, math.max(chain[j][2], chain[i][2])) end
         end
-        return { item = chain[i][1], untilLevel = ends, chain = name, picked = i == pick }
+        return { item = chain[i][1], untilLevel = ends, chain = name, picked = i == pick, weapons = weapons }
     end
     -- A cheaper rank that comes no earlier than a better one is only worth picking.
     local function IsStep(i)
@@ -224,9 +260,20 @@ local function Names()
     return names
 end
 
+-- Weapon stones get a look per kind of stone your weapons take, attack oils count each weapon.
+-- Spell oils stay at one, for the main hand.
 local function LookAtAll(level)
-    local looks = {}
-    for _, name in ipairs(Names()) do tinsert(looks, Look(name, level)) end
+    local looks, weapons = {}, math.max(#Weapons(), 1)
+    for _, name in ipairs(Names()) do
+        local chain = ns.CHAINS[name]
+        if name == "stone" then
+            for _, stone in ipairs(StoneChains()) do tinsert(looks, Look(name, level, stone[1], stone[2])) end
+        elseif chain and chain.kind == "oil" and chain.side == "attack" then
+            tinsert(looks, Look(name, level, nil, weapons))
+        else
+            tinsert(looks, Look(name, level))
+        end
+    end
     return looks
 end
 
@@ -280,10 +327,18 @@ end
 -- per bracket ({ bracket, first, last, rows }).
 function ns.Groups(level)
     local now, soon, later = { title = "NOW", items = {} }, { items = {} }, { items = {}, sums = {} }
-    local seen, coming = {}, {} -- two chains can share an item
+    -- Two chains can share an item, such as Elemental Sharpening Stone for a sword and a mace:
+    -- it is shown once, for the weapons of both.
+    local seen, coming = {}, {}
     local function Take(list, row)
-        if seen[row.item] then return end
-        seen[row.item] = true
+        local shown = seen[row.item]
+        if shown then
+            if shown.weapons and row.weapons and shown.chain == row.chain then
+                shown.weapons = shown.weapons + row.weapons
+            end
+            return
+        end
+        seen[row.item] = row
         tinsert(list, row)
     end
     local looks = LookAtAll(level)
@@ -323,13 +378,14 @@ end
 -- The endgame items your class can use, those that suit your focus first. The ones above your
 -- level have it in front. What you picked for your list is left out.
 function ns.Endgame(level)
-    local groups, titles, side = {}, {}, ns.Focus().side
+    local groups, titles, side, shown = {}, {}, ns.Focus().side, {}
     local looks = LookAtAll(level)
     for pass = 1, 2 do
         for _, look in ipairs(looks) do
             local fits = look.suits or not look.chain.side or look.chain.side == side
             for _, entry in ipairs(fits == (pass == 1) and look.chain or {}) do
-                if entry[4] and not (look.current and look.current.item == entry[1]) then
+                if entry[4] and not shown[entry[1]] and not (look.current and look.current.item == entry[1]) then
+                    shown[entry[1]] = true
                     Add(groups, titles, pass == 1 and "FOR YOUR BUILD" or "FOR OTHER BUILDS",
                         { item = entry[1], level = entry[2] > level and entry[2] or nil, batch = true })
                 end
@@ -370,7 +426,7 @@ end
 local function Count(row, level, extra)
     local item = row.item
     row.extra, row.one = extra, true
-    row.auto = row.batch and 1 or Estimate(item, level, row.untilLevel)
+    row.auto = row.batch and 1 or Estimate(item, level, row.untilLevel, row.weapons)
     row.need = math.min((row.batch and ns.char.batch or ns.char.amounts)[item] or row.auto, Stack(item))
     row.bags, row.mail = C_Item.GetItemCount(item) or 0, OlsenForever.Mail.Amount(item)
     row.short = row.batch and row.need or math.max(row.need - row.bags - row.mail, 0)

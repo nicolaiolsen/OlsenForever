@@ -23,7 +23,8 @@ A page in the auction house, under the **Olsen Forever** tab, with the consumabl
 - **Change amounts** shows a - and + on each row, and **Lock amounts** hides them again. They set your own amount, up to a full stack. At 0 the item is off. In Endgame they change how many one click buys, starting at 1.
 - If a price is 1.5 times your last Auctionator scan or more, it is yellow and the button wants a second click.
 - Wizard oils do not stack, so they are bought one per click.
-- Weapon stones follow the weapon you hold: sharpening stones for blades and axes, weightstones for the rest.
+- Weapon stones follow the weapons you hold: sharpening stones for blades and axes, weightstones for the rest. With two weapons of the same kind you get twice the amount. A blade and a mace get one row of each. Elemental Sharpening Stone suits both kinds, so if you pick it, it stays one row for both weapons. Shields and held-in-off-hand items do not count.
+- Shadow Oil and Frost Oil count each weapon you hold too. Wizard and mana oils are for the main hand only.
 - A priest who knows Divine Spirit gets no Spirit elixirs, as they do not stack.
 
 Lists: all nine classes. Amounts and settings are kept per character. Needs Auctionator.
