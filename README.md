@@ -6,8 +6,6 @@ Small addons for WoW Forever, with one shared settings window. This repo sits on
 - [`OlsenForeverBuffBack`](OlsenForeverBuffBack/README.md): shows who buffed you, with a button for each buff you can give back (`/fbb`)
 - [`OlsenForeverConsumables`](OlsenForeverConsumables/README.md): a page in the auction house that buys the consumables for your class and level, one per click
 - [`OlsenForeverEnchants`](OlsenForeverEnchants/README.md): buys the materials for a weapon enchant, then helps you trade them and your weapon to the enchanter
-- [`OlsenForeverGear`](OlsenForeverGear/README.md): a page in the auction house that finds better armor for levels 10-49, with a buy button for each piece
-- [`OlsenForeverProfessions`](OlsenForeverProfessions/README.md): a step-by-step leveling guide for Blacksmithing, Engineering, Tailoring and Enchanting with a craft button (`/fpg`)
 - [`OlsenForeverSnackBar`](OlsenForeverSnackBar/README.md): the best food and drink in your bags as two buttons (`/snackbar`)
 - [`OlsenForeverWorldBuffs`](OlsenForeverWorldBuffs/README.md): sound and toast for world buffs and Well Fed (`/fwb`)
 
@@ -15,7 +13,26 @@ On a new install, only the main addon and minimap icon start enabled. Open `/of`
 
 Under **General**, **Guide arrow button** adds a button to the atrocityEssentials RestedXP window. It starts off on new installs and stays on for existing users until switched off. Reload to apply. This setting controls only the extra button.
 
+## Experimental modules
+
+These modules are available from source and excluded from WowUp release ZIPs. In `/of`, they appear together under **Experimental** at the bottom of the sidebar, even when disabled. The section appears only when at least one experimental module is installed. Choose **Enable anyway** to turn one on, then reload. Cancel leaves it off.
+
+- [Gear](OlsenForeverGear/README.md) finds armor upgrades for levels 10–49 in the auction house. Requires Auctionator.
+- [Professions](OlsenForeverProfessions/README.md) guides crafting and leveling for Blacksmithing, Engineering, Tailoring and Enchanting (`/fpg`).
+
 ## Install
+
+In WowUp, choose **WoW Forever → Get Addons → Install from URL** and paste the repository URL once a release is available.
+
+```text
+https://github.com/nicolaiolsen/OlsenForever
+```
+
+Use the repository URL for updates. A direct ZIP link only installs once. Install Auctionator separately for Consumables and Enchants.
+
+For manual installation, extract the `-forever.zip` asset from the [latest release](https://github.com/nicolaiolsen/OlsenForever/releases/latest) into `_forever_/Interface/AddOns`. The addon folders should sit side by side. Restart WoW and open `/of`.
+
+### Development
 
 Clone somewhere outside the game, copy the `OlsenForever*` folders into `_forever_\Interface\AddOns`, and restart the game:
 
@@ -23,7 +40,17 @@ Clone somewhere outside the game, copy the `OlsenForever*` folders into `_foreve
 git clone https://github.com/nicolaiolsen/OlsenForever.git
 ```
 
-To work in the AddOns folder itself, copy the hidden `.git` folder, `.gitignore` and this file there too.
+## Releases
+
+The core and stable modules ship together. All modules share a version, including experimental ones. For a change to any addon, bump `## Version` in `OlsenForever/OlsenForever.toc` and sync every module from the repository root. Use a patch for fixes, a minor version for new features and a major version for breaking changes.
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .github/release.ps1 -Sync
+```
+
+Run the same command without `-Sync` to validate and build a ZIP in the system temporary directory. Use `-OutputDirectory` with a fresh directory for a repeat build. Only tracked files under the addon folders are packaged.
+
+After pushing to `main`, open **Actions → Release Olsen Forever → Run workflow**, select `main` and enter player-facing release notes. The workflow checks that the versions match and exceed all previous `vX.Y.Z` tags, then publishes `OlsenForever-X.Y.Z-forever.zip` under `vX.Y.Z`. Pushing alone does not publish an update.
 
 ## Adding a module
 
@@ -33,9 +60,12 @@ Make a folder whose name starts with `OlsenForever`; Git picks it up by itself. 
 ## Dependencies: OlsenForever
 ## DefaultState: disabled
 ## X-OlsenForever-Module: Name of the tab
+## X-OlsenForever-Status: experimental
 ```
 
-and its code calls `OlsenForever.RegisterModule` while loading. `OlsenForeverSnackBar/Menu.lua` is a short example. A module with a window of its own can use the same controls through `OlsenForever.UI`.
+Call `OlsenForever.RegisterModule` while loading. `OlsenForeverSnackBar/Menu.lua` is a short example. A module with a window of its own can use the same controls through `OlsenForever.UI`.
+
+Change the status to `stable` when the module is ready to ship. This includes it in the ZIP, moves it out of the experimental section and removes the confirmation. Packaging rejects missing or invalid statuses.
 
 ## Main addon files
 

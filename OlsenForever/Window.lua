@@ -3,6 +3,7 @@
 -- A module is an addon of its own. Its .toc needs:
 --     ## Dependencies: OlsenForever
 --     ## X-OlsenForever-Module: <name of its tab>
+--     ## X-OlsenForever-Status: experimental (or stable for release)
 -- and its code calls OlsenForever.RegisterModule once while loading.
 local ADDON, ns = ...
 
@@ -12,7 +13,8 @@ local HEADER, SIDEBAR, PAD, TAB = 34, 176, 14, 34
 local MIN_HEIGHT = 300 -- of the part below the header
 
 local modules = {} -- [addon name] = { build, onHide, page }
-local tabs = {} -- in the order of the game's addon list
+local tabs = {} -- General, stable modules, then experimental modules
+local sidebarHeight = 0
 local window, reload, current
 
 -- options.build(page) fills the page the first time it is opened. options.onHide()
@@ -31,14 +33,6 @@ local function IsEnabled(addon)
     return C_AddOns.GetAddOnEnableState(addon) > 0
 end
 
-local function ToggleEnabled(addon)
-    if IsEnabled(addon) then
-        C_AddOns.DisableAddOn(addon)
-    else
-        C_AddOns.EnableAddOn(addon)
-    end
-end
-
 -- The game only loads or drops an addon on a reload.
 local guideButtonAtLogin
 local function UpdateReload()
@@ -48,6 +42,21 @@ local function UpdateReload()
     end
     reload:SetShown(needed)
 end
+
+local CONFIRM = "OLSENFOREVER_ENABLE_EXPERIMENTAL"
+StaticPopupDialogs[CONFIRM] = {
+    text = "Enable experimental module?\n\n%s is still under development. Some features may be incomplete or behave unexpectedly.",
+    button1 = "Enable anyway",
+    button2 = CANCEL,
+    timeout = 0,
+    whileDead = true,
+    hideOnEscape = true,
+    OnAccept = function(_, tab)
+        C_AddOns.EnableAddOn(tab.addon)
+        tab.switch.Paint()
+        UpdateReload()
+    end,
+}
 
 OlsenForever.RegisterModule(ADDON, {
     build = function(page)
@@ -85,16 +94,17 @@ local function Select(addon)
     if current then GetPage(current):Hide() end
     current = addon
     local page = GetPage(addon)
-    window:SetHeight(HEADER + math.max(MIN_HEIGHT, page.height + PAD * 2, #tabs * TAB + 60))
+    window:SetHeight(HEADER + math.max(MIN_HEIGHT, page.height + PAD * 2, sidebarHeight + 60))
     page:Show()
     for _, tab in ipairs(tabs) do tab.selected:SetShown(tab.addon == addon) end
 end
 
-local function CreateTab(addon, title)
+local function CreateTab(addon, title, experimental)
     local tab = CreateFrame("Button", nil, window)
     tab.addon = addon
     tab:SetSize(SIDEBAR - 1, TAB)
-    tab:SetPoint("TOPLEFT", 1, -HEADER - 1 - #tabs * TAB)
+    tab:SetPoint("TOPLEFT", 1, -HEADER - 1 - sidebarHeight)
+    sidebarHeight = sidebarHeight + TAB
     ns.HoverWash(tab)
     tab:SetScript("OnClick", function() Select(addon) end)
 
@@ -122,13 +132,50 @@ local function CreateTab(addon, title)
     tinsert(tabs, tab)
     if addon == ADDON then return end -- General stays available even with every module off.
     tab.switch = ns.CreateSwitch(tab, function() return IsEnabled(addon) end, function()
-        ToggleEnabled(addon)
+        if IsEnabled(addon) then
+            C_AddOns.DisableAddOn(addon)
+        elseif experimental then
+            StaticPopup_Show(CONFIRM, title, nil, tab)
+            return
+        else
+            C_AddOns.EnableAddOn(addon)
+        end
         UpdateReload()
     end)
     tab.switch:SetPoint("RIGHT", -10, 0)
 end
 
 ---------------------------------------------------------------- Window
+
+local function CreateSidebar()
+    CreateTab(ADDON, "General")
+    local experimental = {}
+    for i = 1, C_AddOns.GetNumAddOns() do
+        local addon = C_AddOns.GetAddOnInfo(i)
+        local name = C_AddOns.GetAddOnMetadata(addon, "X-OlsenForever-Module")
+        if name then
+            if C_AddOns.GetAddOnMetadata(addon, "X-OlsenForever-Status") == "stable" then
+                CreateTab(addon, name)
+            else
+                tinsert(experimental, { addon = addon, name = name })
+            end
+        end
+    end
+    if #experimental == 0 then return end
+
+    local label = ns.Text(window, 11, { 1, 0.72, 0.25 })
+    label:SetPoint("LEFT", window, "TOPLEFT", 12, -HEADER - 1 - sidebarHeight - 14)
+    label:SetText("Experimental")
+    local line = window:CreateTexture(nil, "ARTWORK")
+    line:SetPoint("LEFT", label, "RIGHT", 8, 0)
+    line:SetPoint("RIGHT", window, "TOPLEFT", SIDEBAR - 12, -HEADER - 1 - sidebarHeight - 14)
+    line:SetHeight(ns.Pixel())
+    line:SetColorTexture(1, 0.72, 0.25, 0.3)
+    sidebarHeight = sidebarHeight + 28
+    for _, module in ipairs(experimental) do
+        CreateTab(module.addon, module.name, true)
+    end
+end
 
 local function CreateWindow()
     ns.UseAccent()
@@ -175,12 +222,8 @@ local function CreateWindow()
     reload = ns.CreateButton(window, SIDEBAR - 24, "Reload to apply", function() ReloadUI() end)
     reload:SetPoint("BOTTOMLEFT", 12, 12)
 
-    CreateTab(ADDON, "General")
-    for i = 1, C_AddOns.GetNumAddOns() do
-        local addon = C_AddOns.GetAddOnInfo(i)
-        local name = C_AddOns.GetAddOnMetadata(addon, "X-OlsenForever-Module")
-        if name then CreateTab(addon, name) end
-    end
+    CreateSidebar()
+    window:SetScript("OnHide", function() StaticPopup_Hide(CONFIRM) end)
     window:SetScript("OnShow", function() -- the game's own addon list can change these too
         for _, tab in ipairs(tabs) do
             if tab.switch then tab.switch.Paint() end

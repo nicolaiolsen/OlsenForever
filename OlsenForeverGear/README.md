@@ -1,6 +1,6 @@
 # Olsen Forever: Gear
 
-Off by default on new installs. Open `/of`, turn on **Gear** and click **Reload to apply**.
+**Experimental.** Available from source only and off by default. Some features may be incomplete. Open `/of`, switch on **Gear**, choose **Enable anyway**, then click **Reload to apply**.
 
 A page in the auction house (tab "Olsen Forever", button "Gear") that finds better armor, cloaks, necks and rings for levels 10-49. Needs Auctionator and a recent scan with it.
 

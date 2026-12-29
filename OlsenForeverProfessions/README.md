@@ -1,6 +1,6 @@
 # Professions
 
-Off by default on new installs. Open `/of`, turn on **Professions** and click **Reload to apply**.
+**Experimental.** Available from source only and off by default. Some features may be incomplete. Open `/of`, switch on **Professions**, choose **Enable anyway**, then click **Reload to apply**.
 
 Part of [Olsen Forever](../README.md); needs the main `OlsenForever` addon.
 
