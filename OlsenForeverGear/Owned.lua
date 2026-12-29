@@ -157,6 +157,7 @@ end
 
 -- Remembers a purchase until it shows up.
 function ns.OnBought(_, key)
+    if type(key) ~= "string" then return end -- an armor kit, which the mail count keeps
     local _, count = ns.Collect()
     ns.char.bought[key] = { had = count[key] or 0, at = GetServerTime(), confirmed = true }
 end

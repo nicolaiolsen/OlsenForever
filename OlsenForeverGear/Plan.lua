@@ -491,7 +491,9 @@ function ns.Lists(view)
     if level >= FIRST and level <= LAST then now, reached = Now(level, taken) end
     local groups = {}
     if level <= LAST and level + AHEAD >= FIRST then
-        if view == "free" then
+        if view == "kits" then
+            groups = {} -- Kits.lua fills that column
+        elseif view == "free" then
             groups = Free(level)
         else
             groups = { { items = view == "coming" and Coming(level, reached, taken)

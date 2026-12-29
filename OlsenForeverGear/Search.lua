@@ -49,13 +49,15 @@ function ns.Display(row)
     return entry, job.state, job.attempt > 1 and job.primary.piece.name or nil
 end
 
-function ns.UpdateSearch(rows, hovering)
+-- `extra` rows (the armor kits) are priced only by their own buttons, never by this queue.
+function ns.UpdateSearch(rows, hovering, extra)
     local visible, active = {}, {}
     for _, row in ipairs(rows) do
         local entry, job = Resolve(row)
         tinsert(visible, entry)
         if job then active[job] = row end
     end
+    for _, row in ipairs(extra or {}) do tinsert(visible, row) end
     Auction.Update(client, "gear", visible, false)
     if Auction.Busy() then return end
     local job = queue[cursor]

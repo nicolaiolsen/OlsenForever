@@ -3,7 +3,7 @@
 ## Notes: Finds better armor for levels 10-49 in the auction house, with a buy button for each piece. A page in its Olsen Forever tab.
 ## Author: Olsen Forever
 ## Category: Olsen Forever
-## Version: 1.11.1
+## Version: 1.12.0
 ## DefaultState: disabled
 ## IconTexture: Interface\Icons\INV_Chest_Leather_08
 ## Dependencies: OlsenForever, Auctionator
@@ -15,5 +15,6 @@ Items.lua
 Owned.lua
 Plan.lua
 Search.lua
+Kits.lua
 Tab.lua
 Menu.lua

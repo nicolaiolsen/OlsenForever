@@ -5,7 +5,8 @@
 A page in the auction house (tab "Olsen Forever", button "Gear") that finds better armor, cloaks, necks and rings for levels 10-49. Needs Auctionator and a recent scan with it.
 
 - **Left:** for each slot, the best buy that beats what you have. Things in your bags or in the mail count as yours. Each row has its own Buy button, and nothing is bought any other way. Right-click a row for a cheaper or better piece, or to leave the slot out.
-- **Right:** "Coming up" (the next 4 levels), "Quests & drops" (what you can get without buying) and "Expensive" (above your price limit).
+- **Right:** "Coming up" (the next 4 levels), "Quests & drops" (what you can get without buying), "Expensive" (above your price limit) and "Armor kits".
+- **Armor kits:** every armor kit, from Light to Wild Leather with the Mystic and Forceful ones, sorted by level. Hover over a row for its tooltip. Press **Check price** to look up that kit alone. The button then shows the price of one, and each click buys one. Press it again on **None** to look again. Search gear leaves the kits out.
 - **Settings** (`/of`, tab "Gear"): the price limit for each bracket, which slots to find gear for, and frost or fire for mages.
 
 Builds: enhancement shaman, feral druid, combat rogue, hunter, shockadin paladin, warrior, frost or fire mage, shadow priest and warlock. The Horde's quests only.
@@ -22,5 +23,6 @@ If WoW doesn't confirm a purchase, check your mail before trying again. Only con
 - `Owned.lua`: what a piece gives, and which pieces you have
 - `Plan.lua`: what each stat is worth to a class, and which pieces to suggest
 - `Search.lua`: the Search gear button's queue, with up to two alternatives per row
+- `Kits.lua`: the armor kits, their item IDs and levels, and their rows
 - `Tab.lua`: the page in the auction house
 - `Menu.lua`: the settings and startup

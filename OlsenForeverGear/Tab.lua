@@ -10,7 +10,8 @@ local BUY = 80 -- width of a buy button
 local ICON = 38
 local SOON = 3 -- "good to" within this many levels is shown as a warning
 local GOOD, WARN = { 0.4, 0.85, 0.45 }, { 1, 0.8, 0.35 }
-local VIEWS = { { "coming", "Coming up" }, { "free", "Quests & drops" }, { "expensive", "Expensive" } }
+local VIEWS = { { "coming", "Coming up" }, { "free", "Quests & drops" }, { "expensive", "Expensive" },
+    { "kits", "Armor kits" } }
 local EMPTY = { coming = "Nothing better in the next levels", free = "Nothing better from quests or drops",
     expensive = "Nothing better above your price limit" }
 local STAT_NAMES = { { "str", "Str" }, { "agi", "Agi" }, { "sta", "Sta" }, { "int", "Int" }, { "spi", "Spi" },
@@ -208,6 +209,7 @@ local function FillColumn(column, groups, empty)
     end
     for i = #groups + 1, #column.headers do column.headers[i]:Hide() end
     for i = used + 1, #column.rows do column.rows[i]:Hide() end
+    for _, row in ipairs(column.kits or {}) do row:Hide() end
     column.empty:SetText(used == 0 and empty or "")
     column.content = y
     column.sheet:SetHeight(math.max(y, 1))
@@ -226,14 +228,14 @@ end
 
 local function CreateChoices()
     for i, spec in ipairs(VIEWS) do
-        local button = UI.CreateButton(page, 112, spec[2], function()
+        local button = UI.CreateButton(page, 90, spec[2], function()
             if view == spec[1] then return end
             ns.ResetSearch()
             view = spec[1]
             right.offset = 0
             ns.Refresh()
         end)
-        button:SetPoint("TOPLEFT", page, "TOP", PAD / 2 + (i - 1) * 118, -PAD + 4)
+        button:SetPoint("TOPLEFT", page, "TOP", PAD / 2 + (i - 1) * 94, -PAD + 4)
         button.view = spec[1]
         tinsert(choices, button)
     end
@@ -282,7 +284,7 @@ function ns.Refresh()
     local level = UnitLevel("player")
     local now, groups, all = ns.Lists(view)
     shown = all
-    ns.UpdateSearch(all, GetTime() < hoverUntil)
+    ns.UpdateSearch(all, GetTime() < hoverUntil, view == "kits" and ns.KitList() or nil)
     local label, ready = ns.SearchState()
     page.search.label:SetText(label)
     page.search:SetEnabled(ready and #all > 0)
@@ -290,7 +292,7 @@ function ns.Refresh()
     page.title:SetText(("Better gear at level %d"):format(level))
     FillColumn(left, { { items = now } }, not ns.Covers(level) and "This page covers levels 10 to 49"
         or not ns.HasScan() and "Scan with Auctionator to see prices" or "Nothing worth buying at your level")
-    FillColumn(right, groups, EMPTY[view])
+    if view == "kits" then ns.FillKits(right) else FillColumn(right, groups, EMPTY[view]) end
     for _, button in ipairs(choices) do UI.SetLit(button, button.view == view) end
     local _, _, remark = Auction.State(client, "gear")
     page.note:SetText(remark or "")

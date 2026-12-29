@@ -270,9 +270,27 @@ function Auction.Busy()
     return buying ~= nil
 end
 
+-- One price of an item that stacks, for a manual client's own button: looks it up again each
+-- press. The item must be in the client's list with `one`.
+function Auction.CheckItem(client, id)
+    if holder ~= client or buying or not isOpen or gear[id] or not wants[id] then return end
+    if lookup then
+        if GetTime() - lookup.at <= PATIENCE then return end
+        DropLookup()
+    end
+    Forget(id)
+    LookUp(id)
+end
+
+-- Whether this item's price is being looked up now.
+function Auction.IsLookingUp(id)
+    return lookup ~= nil and lookup.item == id and GetTime() - lookup.at <= PATIENCE
+end
+
 function Auction.CheckGear(client, id, pause)
     if holder ~= client or buying or not isOpen then return end
-    if lookup and lookup.item ~= id then DropLookup() end
+    -- Without a piece to check, only a gear lookup is dropped: CheckItem's may still be coming.
+    if lookup and lookup.item ~= id and (id or gear[lookup.item]) then DropLookup() end
     if not id or not gear[id] or not wants[id] then return end
     if HasQuote(id) then return quotes[id].amount > 0 and "found" or "missing" end
     if lookup then
