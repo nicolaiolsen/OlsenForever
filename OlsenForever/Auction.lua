@@ -608,6 +608,12 @@ function ns.OnSingleBought(auction)
     if buying and buying.single and (not auction or auction == buying.auction) then
         return Bought(auction and "BidMatched" or "BidSuccessWithoutID", "info")
     end
+    -- A commodity purchase is followed by this event with auction ID 0. It confirms
+    -- nothing on its own, so it is not an unmatched bid.
+    if not auction or auction == 0 then
+        D.Event("debug", "Auction", "PurchaseCompletedWithoutID")
+        return
+    end
     D.Event("debug", "Auction", "UnmatchedBidSuccess", nil, auction)
 end
 

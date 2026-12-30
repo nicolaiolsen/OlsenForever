@@ -3,7 +3,7 @@
 ## Notes: Two buttons: the best food and the best drink in your bags. Shift+right-click to choose another. Never picks buff food. /snackbar for options.
 ## Author: Olsen Forever
 ## Category: Olsen Forever
-## Version: 1.13.0
+## Version: 1.13.1
 ## DefaultState: disabled
 ## IconTexture: Interface\Icons\INV_Misc_Food_15
 ## Dependencies: OlsenForever

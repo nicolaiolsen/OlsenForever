@@ -53,7 +53,7 @@ By default the report shows the latest session and its latest run. Add `-Session
 
 **Total** includes nested steps. **Self** excludes timed synchronous children. **Slow** counts steps taking at least 5 ms. The report ranks local work separately from **AuctionWait**. A matched request ends at the arrival of the event that resolves it. The event duration measures local handling, and Notify measures listener refreshes. A multi-step purchase includes intermediate steps before the final response. Waits can also end on a timeout or cancellation. Avoid adding nested totals together. These measurements include recorder overhead and measure elapsed time. The GetTime fallback can report zero for work inside a single frame.
 
-Auction attempts are counted before calling the game API and returns after the call completes. Only a separate confirmation indicates success. At debug level, the analyser compares auction IDs from unmatched bid confirmations with earlier attempts in the same session. A candidate is a lead to investigate. It never changes ownership or triggers a purchase.
+Auction attempts are counted before calling the game API and returns after the call completes. Only a separate confirmation indicates success. At debug level, the analyser compares auction IDs from unmatched bid confirmations with earlier attempts in the same session. A candidate is a lead to investigate. It never changes ownership or triggers a purchase. The game follows a commodity purchase with a completion event that has no auction ID. It is recorded as `PurchaseCompletedWithoutID`, not as an unmatched bid.
 
 ### Instrumenting a module
 
