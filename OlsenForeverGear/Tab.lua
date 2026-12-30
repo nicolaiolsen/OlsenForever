@@ -126,7 +126,9 @@ local function FillBuy(row, entry, state)
     row.buy:SetShown(entry.short ~= nil)
     if not entry.short then return end
     local text, usable, high, _, total = Auction.ItemState(client, entry.item)
-    if text == "Buying" or state == "searching" and not Auction.Busy() then
+    if text == "Check mail" then
+        row.buy:Fill(text, "", false)
+    elseif text == "Buying" or state == "searching" and not Auction.Busy() then
         row.buy:Fill("...", "", false) -- the button turns its ring
     elseif state == "missing" or state == "timeout" then
         row.buy:Fill(state == "missing" and "Unavailable" or "No reply", "", false)

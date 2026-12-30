@@ -15,6 +15,8 @@ Helps you get a weapon enchant from another player: Crusader, Fiery Weapon or Sp
 - If a worn weapon doesn't go straight into the trade, it is taken off first, and a button to put it back on shows after the trade.
 - **Settings** (`/of`, tab "Enchants"): switch the tracking window or the trade panel off, or stop tracking.
 
+**Check mail** means a submitted purchase is still uncertain. Check your inbox before retrying. See the [shared purchase rules](../README.md#auction-purchases) for the temporary retry guard.
+
 ## Diagnostics
 
 With tracing or profiling on, Enchants records:

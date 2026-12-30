@@ -13,9 +13,11 @@ Builds: enhancement shaman, feral druid, combat rogue, hunter, shockadin paladin
 
 Opening the page makes no auction house searches. Suggestions come from the item lists and your last Auctionator scan, and prices marked `~` are estimates from that scan. Press **Search gear** to look up the shown suggestions, left column first. A spinner shows which row is being checked. If a suggestion isn't for sale, Gear tries up to two alternatives for that row and marks the row **Alternative for …**. After that it shows **Unavailable**. When it finishes, the button becomes **Refresh prices**. Gear never searches by itself.
 
-Hover over **Buy** to pause other price searches. If the auction house is busy or the listing changes, refresh the prices and click again. Gear never retries a purchase automatically.
+Hover over **Buy** to pause other price searches. If the auction house is busy or the listing changes, refresh the prices and click again. Gear never retries a purchase automatically. If a browse response cannot be tied to the requested base item, the row can time out as **No reply**, even for an empty search. Only a verified absence triggers alternative suggestions.
 
-If WoW doesn't confirm a purchase, check your mail before trying again. Only confirmed purchases count as incoming gear. To clear missing items remembered by older versions, open your mailbox at least two minutes after the attempt and let the full inbox load.
+If WoW doesn't confirm a purchase, check your mail before trying again. Only confirmed purchases count as incoming gear. A matching late auction ID can resolve a bid during the [two-minute retry guard](../README.md#auction-purchases). To clear missing items remembered by older versions, open your mailbox at least two minutes after the attempt and let the full inbox load.
+
+Gear only updates remembered equipment while your mailbox is open. If some messages or attachments are still loading or hidden, Gear adds newly visible pieces and keeps earlier ones until a complete scan. This can temporarily include a piece you have just collected.
 
 ## Diagnostics
 

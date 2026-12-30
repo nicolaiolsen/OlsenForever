@@ -29,6 +29,8 @@ A page in the auction house, under the **Olsen Forever** tab, with the consumabl
 
 Lists: all nine classes. Amounts and settings are kept per character. Needs Auctionator.
 
+**Check mail** means a submitted purchase is still uncertain. Check your inbox before retrying. See the [shared purchase rules](../README.md#auction-purchases) for the temporary retry guard.
+
 ## Diagnostics
 
 The [shared diagnostics](../README.md) time visible refreshes by view and split them into planning, auction updates and rendering. Debug events identify the trigger, such as a timer, view selection or auction event. A Buy click covers the button press and immediate refresh. Check the linked Auction events for the actual purchase outcome.

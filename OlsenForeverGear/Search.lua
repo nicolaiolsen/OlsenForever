@@ -9,7 +9,7 @@ ns.client = client
 local queue, jobs, cursor = {}, {}, 1
 local searched = false
 local searchSpan -- diagnostics: the whole manual search, across refreshes
-local OUTCOMES = { found = "Found", missing = "Missing", timeout = "Timeout" }
+local OUTCOMES = { found = "Found", missing = "Missing", timeout = "Timeout", pending = "Pending" }
 
 local function FinishSearch()
     D.Finish(searchSpan, "Done")

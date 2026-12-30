@@ -15,6 +15,14 @@ Under **General**, **Guide arrow button** adds a button to the atrocityEssential
 
 **Dev mode** under General adds a **Reload UI** button to the top of the window. With it on, a window left open at a reload opens again on the same tab. It starts off.
 
+## Auction purchases
+
+Consumables, Enchants and Gear share one purchase at a time. If the auction house closes or gives no answer for eight seconds after submission, **Check mail** means the outcome is uncertain. Check your mailbox before trying again. The addon never retries a purchase on its own.
+
+The same item is blocked for up to two minutes in this UI session. A late bid receipt with the exact auction ID can confirm it. If you have already visited the mailbox, the inbox handles ownership to avoid double counting. Commodity receipts have no order ID, so other commodity purchases also wait for a response or the two-minute limit. A late anonymous response alone never adds items to your mail count. Reloading clears temporary guards.
+
+Price searches wait for stack information. Where the game reports incomplete commodity results, the addon waits for enough listings to cover the order or for a complete result before offering a smaller amount.
+
 ## Diagnostics
 
 The recorder keeps warnings and errors by default. It also records every login and reload, with how long each addon in the suite takes to load and start. Since 1.15.0 every module is instrumented: the shared auction engine and mailbox, Consumables, Gear, Enchants, Snack Bar, Buff Back and World Buffs. Each module README lists what it records. The mailbox, filtered as **Mail**, records opening and closing it, inbox scans, items taken into the bags, purchases it expects and items still on their way, with item IDs only. Lua exceptions still go to the game's error handler and BugGrabber. The recorder does not intercept chat or automatically upload data.
@@ -28,7 +36,7 @@ With Dev mode on, a small **diagnostics panel** stays on screen, including after
 - **Profiling**: while on, collects call counts, timings, API counters and the game's own addon CPU figures. It stays on through reloads, with one run per session, until you turn it off.
 - **Save & reload** writes everything to disk. The game saves addon data only on a reload or logout, so this is how a capture reaches the analyser.
 - **Clear history** asks before removing all diagnostic history, startup records included, and stopping the current run.
-- A status table shows this session, its events, profiling time, and the saved runs and sessions against their limits. Below it a bar shows how full the history will be after the next reload: green, yellow from 60% and dark orange-red from 80%. Use it to decide whether to clear before a test.
+- A status table shows this session, its events, profiling time, and two counts against their limits. **Profiling runs** counts individual performance recordings. **Recorded sessions** counts saved sessions, each of which can contain several runs. The bar forecasts the history after reload, accounting for both the ten-session and 20,000-event limits. Older retained events are dim, this session is bright. Green turns yellow at 60% and dark orange-red at 80%. The grey striped section on the left shows events that will drop at reload. It stays at least four pixels wide and overlaps the oldest fill when space runs out. The centered label gives the retained percentage and exact drop count. Settings-only sessions without a profiling run leave history unchanged.
 
 Every change to the recording settings is logged, whatever the level: Dev mode, logging level, module filter, profiling start and stop, and clearing. Each Dev mode session also records the level and filter it starts with. A session holding only settings changes is not saved, so toggling settings never pushes out a capture.
 
@@ -43,7 +51,7 @@ For a detailed capture, set the level to trace, choose the modules, turn on prof
 
 The level, filter and profiling switch persist while Dev mode stays on. Turning off Dev mode returns to regular mode: it stops profiling, resets the filter and restores warning level. A login or reload without Dev mode always starts in regular mode. A run cut by a reload while profiling is still on is saved as Continued, and the next session starts a new one. A logout or crash is otherwise saved as Interrupted. Only completed steps within a single run count towards its totals. Unsaved data can be lost on a crash.
 
-The account's `SavedVariables/OlsenForever.lua` stores up to three nonempty sessions, 20,000 recent events and five runs across those sessions in `OlsenForeverDiagnosticsDB`. Startup records are kept apart, for the last ten logins and reloads, so a quiet reload never pushes out a useful recording. A long recording can overwrite the start of a trace. If the recorder fails, it warns once and stops collecting. Reload or logout still attempts to save completed profiles and retained events. The file also holds normal settings. Keep it private.
+The account's `SavedVariables/OlsenForever.lua` stores up to ten nonempty sessions, 20,000 recent events and five runs across those sessions in `OlsenForeverDiagnosticsDB`. Startup records are kept apart, for the last ten logins and reloads, so a quiet reload never pushes out a useful recording. A long recording can overwrite the start of a trace. If the recorder fails, it warns once and stops collecting. Reload or logout still attempts to save completed profiles and retained events. The file also holds normal settings. Keep it private.
 
 ### Reading a recording
 
@@ -61,6 +69,8 @@ By default the report shows the latest session and its latest run. Add `-Session
 **Total** includes nested steps. **Self** excludes timed synchronous children. **Slow** counts steps taking at least 5 ms. The report ranks local work separately from **AuctionWait**. A matched request ends at the arrival of the event that resolves it. The event duration measures local handling, and Notify measures listener refreshes. A multi-step purchase includes intermediate steps before the final response. Waits can also end on a timeout or cancellation. Avoid adding nested totals together. These measurements include recorder overhead and measure elapsed time. The GetTime fallback can report zero for work inside a single frame.
 
 While a run is active, the recorder also reads the game's own addon profiler, `C_AddOnProfiler`, if it is on. Nothing is read between runs. At the start and stop it reads each loaded Olsen Forever addon's slow-frame counts and peak, plus the totals for all addons and the whole game. Once a second it samples their recent CPU per frame and finds the busiest other addons. The report's **WoW profiler** section shows the mean and maximum CPU per frame in ms, the frames over 5, 10, 50 and 100 ms during the run, and whether the peak since login rose during it. It then lists the five busiest other addons. Their mean counts the seconds they were not among the busiest as zero, so it is a lower bound. If the game's profiler is off or missing, the run records only Olsen Forever's own figures and says so. The game charges CPU to the addon whose frame received the event. Auction events arrive at the core, so the auction pages' work in Consumables, Enchants and Gear counts under `OlsenForever`. Use Olsen Forever's own figures to see which module did the work.
+
+Unanswered submissions record `UncertainOnTimeout` or `UncertainOnReset`. An exact late auction ID records `LateBidConfirmed`. An anonymous commodity success during the wait records `PossibleLateCommoditySuccess`.
 
 Auction attempts are counted before calling the game API and returns after the call completes. Only a separate confirmation indicates success. At debug level, the analyser compares auction IDs from unmatched bid confirmations with earlier attempts in the same session. A candidate is a lead to investigate. It never changes ownership or triggers a purchase. The game follows a commodity purchase with a completion event that has no auction ID. It is recorded as `PurchaseCompletedWithoutID`, not as an unmatched bid.
 

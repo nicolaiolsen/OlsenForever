@@ -133,7 +133,8 @@ local function PieceOfLink(link)
     pieceReads, infoCalls = pieceReads + 1, infoCalls + 1
     local item, _, _, place, _, class, subclass = C_Item.GetItemInfoInstant(link)
     local slot = SLOT_OF[place]
-    if not item or not slot or class ~= 4 then
+    if not item then return end -- still loading, retry on the next scan
+    if not slot or class ~= 4 then
         read[link] = false
         return
     end
@@ -181,25 +182,51 @@ function ns.OnBought(_, key)
     D.Event("info", "Gear", "PurchaseRemembered", nil, tonumber(key:match("^%d+")))
 end
 
--- Notes which gear waits in the mailbox. Call it while that is open.
+-- Partial scans can prove presence but never absence. Match copies by piece key
+-- so a changed link or a repeated update cannot count the same ring twice.
+local function KeepUnseen(found)
+    local seen = {}
+    for _, link in ipairs(found) do
+        local key = PieceOfLink(link).key
+        seen[key] = (seen[key] or 0) + 1
+    end
+    for _, link in ipairs(ns.char.mail) do
+        local piece = PieceOfLink(link)
+        if piece and (seen[piece.key] or 0) > 0 then
+            seen[piece.key] = seen[piece.key] - 1
+        else
+            tinsert(found, link)
+        end
+    end
+end
+
 function ns.ScanMail()
+    if not OlsenForever.Mail.IsOpen() then return end
     local span = D.Begin("Gear", "ScanMail")
-    wipe(ns.char.mail)
     local shown, total = GetInboxNumItems()
-    local complete = (total or shown) <= shown
-    local attachments = 0
-    for i = 1, shown do
-        local _, _, _, _, _, toPay = GetInboxHeaderInfo(i)
+    local complete = shown ~= nil and (total or shown) <= shown
+    local found, attachments = {}, 0
+    for i = 1, shown or 0 do
+        local _, _, _, _, _, toPay, _, expected = GetInboxHeaderInfo(i)
         if toPay == nil then complete = false end
-        for slot = 1, (toPay or 0) == 0 and (ATTACHMENTS_MAX_RECEIVE or 16) or 0 do
+        local before = attachments
+        for slot = 1, toPay == 0 and (ATTACHMENTS_MAX_RECEIVE or 16) or 0 do
             local link = GetInboxItemLink(i, slot)
             if link then attachments = attachments + 1 end
-            if not link and GetInboxItem(i, slot) then complete = false end
+            if not link then
+                local name, item = GetInboxItem(i, slot)
+                if name or item then complete = false end
+            end
             local piece = link and PieceOfLink(link)
             if piece then
-                tinsert(ns.char.mail, link)
+                tinsert(found, link)
                 ns.char.bought[piece.key] = nil
+            elseif link and read[link] == nil then
+                complete = false -- item data not cached yet
             end
+        end
+        if toPay == 0 and attachments - before < (tonumber(expected) or (expected and 1 or 0)) then
+            complete = false
         end
     end
     -- Older versions also saved timed-out bids. Reconcile only after allowing for delivery.
@@ -208,9 +235,11 @@ function ns.ScanMail()
             if not bought.confirmed and GetServerTime() - bought.at >= 120 then ns.char.bought[key] = nil end
         end
     else
+        KeepUnseen(found)
         D.Event("debug", "Gear", "MailIncomplete")
     end
+    ns.char.mail = found
     D.Count("Gear", "MailAttachments", attachments)
     CountReads()
-    D.Finish(span, "Done")
+    D.Finish(span, complete and "Done" or "Partial")
 end

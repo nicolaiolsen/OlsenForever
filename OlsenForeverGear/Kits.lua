@@ -73,8 +73,10 @@ end
 
 local function FillBuy(row)
     local client = ns.client
-    local usable, price, high, agreed, none = Auction.OneState(client, row.item)
-    if Auction.IsLookingUp(row.item) then
+    local usable, price, high, agreed, none, pending = Auction.OneState(client, row.item)
+    if pending then
+        row.buy:Fill("Check mail", "", false)
+    elseif Auction.IsLookingUp(row.item) then
         row.buy:Fill("...", "", false)
     elseif price then
         row.buy:Fill(agreed and "Sure?" or "Buy 1", UI.Coins(price), usable, high)

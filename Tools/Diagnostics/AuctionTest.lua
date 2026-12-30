@@ -1,0 +1,125 @@
+-- Run from AddOns with Lua 5.1. No game files or network calls.
+local now, stack, requests, loads, more, bids, confirms, mail, gear = 0, nil, 0, 0, 0, 0, 0, 0, 0
+local full, offers, browse, events, notify = false, {}, {}, {}
+local function noop() end
+GetTime = function() return now end
+GetMoney = function() return 100000 end
+wipe = function(t) for k in pairs(t) do t[k] = nil end end
+CreateFrame = function() return { RegisterEvent = noop, SetScript = function(_, _, fn) notify = fn end } end
+OlsenForever = {
+    Diagnostics = { Begin = noop, Finish = noop, Count = noop, Event = function(_, _, event) events[event] = true end },
+    Mail = { Add = function(_, count) mail = mail + count end },
+}
+C_Item = {
+    GetItemMaxStackSizeByID = function() return stack end,
+    IsEquippableItem = function() return false end,
+    RequestLoadItemDataByID = function() loads = loads + 1 end,
+}
+local itemKey = { itemID = 30, itemSuffix = 1 }
+local auctionID = 987
+C_AuctionHouse = {
+    IsThrottledMessageSystemReady = function() return true end,
+    MakeItemKey = function(id) return { itemID = id } end,
+    SendSearchQuery = function(_, sort) requests = requests + 1 assert(sort[1].sortOrder == (stack == 1 and 4 or 0)) end,
+    GetNumCommoditySearchResults = function() return #offers end,
+    GetCommoditySearchResultInfo = function(_, i) return offers[i] end,
+    HasFullCommoditySearchResults = function() return full end,
+    RequestMoreCommoditySearchResults = function() more = more + 1 end,
+    StartCommoditiesPurchase = noop, CancelCommoditiesPurchase = noop,
+    ConfirmCommoditiesPurchase = function() confirms = confirms + 1 end,
+    SendBrowseQuery = noop, HasFullBrowseResults = function() return true end,
+    GetBrowseResults = function() return browse end,
+    GetItemKeyInfo = function() return { itemName = "Ring" } end,
+    GetNumItemSearchResults = function() return 1 end,
+    GetItemSearchResultInfo = function() return { auctionID = auctionID, buyoutAmount = 100 } end,
+    PlaceBid = function() bids = bids + 1 end,
+}
+local ns = { itemNames = { [10] = "Food", [20] = "Drink" }, SetMailOpen = noop, Coins = tostring }
+assert(loadfile("OlsenForever/Auction.lua"))("OlsenForever", ns)
+local A = OlsenForever.Auction
+local client = { name = "Test" }
+local function update(id) A.Update(client, "test", { { item = id, short = 5, one = true } }, true) end
+ns.SetAuctionOpen(true)
+A.Claim(client)
+update(10)
+assert(requests == 0 and loads == 1)
+stack = 20
+update(10)
+assert(requests == 1)
+offers = { { quantity = 2, unitPrice = 10 } }
+ns.OnAuctionResults(20)
+ns.OnAuctionResults(10)
+ns.OnAuctionResults(10)
+assert(more == 1 and not select(2, A.ItemState(client, 10)))
+offers[2] = { quantity = 4, unitPrice = 20 }
+notify(nil, "COMMODITY_SEARCH_RESULTS_ADDED", 10)
+assert(select(5, A.ItemState(client, 10)) == 80)
+A.Press(client, "test", 10)
+ns.OnAuctionQuote(81)
+assert(confirms == 0 and not A.Busy())
+update(10)
+ns.OnAuctionResults(10)
+A.Press(client, "test", 10)
+ns.OnAuctionQuote(80)
+now = 9
+update(10)
+assert(mail == 0 and events.UncertainOnTimeout and not A.Busy())
+A.Press(client, "test", 10, true)
+assert(events.UncertainRetryBlocked and not A.Busy())
+update(20)
+full = true
+ns.OnAuctionResults(20)
+assert(not select(2, A.ItemState(client, 20)))
+ns.OnAuctionBought()
+assert(mail == 0 and events.PossibleLateCommoditySuccess)
+A.Press(client, "test", 20)
+ns.OnAuctionQuote(80)
+ns.OnAuctionBought()
+assert(mail == 5 and confirms == 2)
+now = now + 121
+update(10)
+ns.OnAuctionResults(10)
+assert(select(2, A.ItemState(client, 10)))
+A.Press(client, "test", 10)
+ns.OnAuctionQuote(80)
+ns.SetAuctionOpen(false)
+assert(mail == 5 and events.UncertainOnReset)
+client.manual = true
+client.onBought = function(_, key) assert(key == "30:1") gear = gear + 1 end
+stack = 1
+local function bid()
+    ns.SetAuctionOpen(true)
+    A.AddGear("30:1", 30, "Ring", "Ring", 100)
+    update("30:1")
+    A.CheckGear(client, "30:1")
+    browse = { { itemKey = { itemID = 999 } } }
+    ns.OnBrowseResults()
+    assert(events.UnverifiedBrowse and not A.CheckGear(client, "30:1"))
+    browse = { { itemKey = itemKey } }
+    ns.OnBrowseResults()
+    A.CheckGear(client, "30:1")
+    ns.OnSingleResults(itemKey)
+    assert(A.CheckGear(client, "30:1") == "found")
+    A.Press(client, "test", "30:1")
+    assert(A.Busy())
+end
+bid()
+now = now + 9
+update("30:1")
+ns.OnSingleBought(999)
+assert(gear == 0 and A.CheckGear(client, "30:1") == "pending")
+ns.OnSingleBought(987)
+ns.OnSingleBought(987)
+assert(gear == 1 and bids == 1 and events.LateBidConfirmed and mail == 5)
+auctionID = 988
+bid()
+ns.SetAuctionOpen(false)
+ns.OnSingleBought(988)
+assert(gear == 2 and mail == 5)
+auctionID = 989
+bid()
+ns.SetAuctionOpen(false)
+notify(nil, "MAIL_SHOW")
+ns.OnSingleBought(989)
+assert(gear == 2 and mail == 5)
+return "Auction checks passed"

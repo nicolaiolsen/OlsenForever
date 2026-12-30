@@ -9,3 +9,4 @@
 !/Tools/Diagnostics/
 /Tools/Diagnostics/*
 !/Tools/Diagnostics/Analyze.ps1
+!/Tools/Diagnostics/*Test.lua

@@ -4,7 +4,7 @@ local addon, ns = ...
 local Store = {}
 ns.DiagnosticStore = Store
 
-local MAX_EVENTS, MAX_RUNS, MAX_SESSIONS, MAX_BOOTS = 20000, 5, 3, 10
+local MAX_EVENTS, MAX_RUNS, MAX_SESSIONS, MAX_BOOTS = 20000, 5, 10, 10
 local history, boots, session, events, sequence, runID
 local useful -- the session holds an event other than a settings change
 local function Line(...)
@@ -61,11 +61,27 @@ function Store.Status()
     return session.id, #events, math.max(0, sequence - MAX_EVENTS)
 end
 
--- How full the saved history is: what earlier sessions hold, what this one adds, and the limits.
-function Store.Fill()
-    local saved, runs = 0, #session.runs
-    for _, s in ipairs(history) do saved, runs = saved + #s.events, runs + #s.runs end
+-- Preview Close without copying any events. An active profile is saved before Close.
+-- A settings-only session with no run leaves all previous sessions intact.
+function Store.Fill(profiling)
+    local pending = profiling and 1 or 0
+    local save = useful or #session.runs + pending > 0
+    local current = save and #events or 0
+    local kept, keptRuns = current, math.min(MAX_RUNS, #session.runs + pending)
+    local saved, runs, lostSessions = 0, #session.runs, 0
+    for i = #history, 1, -1 do
+        local s = history[i]
+        saved, runs = saved + #s.events, runs + #s.runs
+        local before, beforeRuns = kept, keptRuns
+        if #history - i + (save and 1 or 0) < MAX_SESSIONS then
+            kept = math.min(MAX_EVENTS, kept + #s.events)
+            keptRuns = math.min(MAX_RUNS, keptRuns + #s.runs)
+        end
+        if before == kept and beforeRuns == keptRuns then lostSessions = lostSessions + 1 end
+    end
     return { saved = saved, sessions = #history, current = #events, runs = runs,
+        retained = kept, incoming = current, lost = saved + current - kept,
+        lostRuns = runs + pending - keptRuns, lostSessions = lostSessions,
         maxEvents = MAX_EVENTS, maxRuns = MAX_RUNS, maxSessions = MAX_SESSIONS }
 end
 

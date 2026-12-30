@@ -28,10 +28,14 @@ local holder -- the client that has the auction house to itself
 local wants = {} -- wants[item] = how many the list on screen is short of; 0 = only the price of one
 local current -- the first item of that list to buy
 local quotes = {} -- quotes[item] = { wanted, amount, total, at, auction, one = { amount, total, at, auction } }
+local loading = {} -- last item data request, independent of price throttling
 local asked = {} -- asked[item] = when its price was last looked up
 local lookup -- { item, at }, the price being looked up; one at a time
 local agreed = {} -- agreed[item]: the quote or offer of one that was pressed once at a high price
 local buying -- { client, key, item, amount, total, at, single, auction, confirmed }
+local uncertain = {} -- keyed by the same item/version as wants, across auction visits
+local pendingCommodity -- commodity receipts carry no ID, do not overlap unresolved orders
+local GRACE = 120 -- give the mailbox time to catch up after an unanswered purchase
 local gone = {} -- auctions already bought, which old results may still show
 local message
 local skipped, usual = {}, {} -- skipped[key][item], until the next visit
@@ -74,15 +78,18 @@ local function EndPurchase(outcome, level)
     return span
 end
 
--- The purchase went through, or probably did: better to look in the mail than to buy twice.
+local function Credit(done)
+    if done.auction then gone[done.auction] = true end
+    if not done.gear then OlsenForever.Mail.Add(done.item, done.amount) end -- gear keeps its own count
+    Forget(done.item)
+    if done.client.onBought then done.client.onBought(done.key, done.item, done.amount) end
+end
+
 local function Bought(outcome, level)
     local span = EndPurchase(outcome, level)
     local done = buying
     buying = nil
-    if done.auction then gone[done.auction] = true end
-    if not gear[done.item] then OlsenForever.Mail.Add(done.item, done.amount) end -- gear keeps its own count
-    Forget(done.item)
-    if done.client.onBought then done.client.onBought(done.key, done.item, done.amount) end
+    Credit(done)
     return span
 end
 
@@ -94,17 +101,38 @@ local function CancelPurchase(why, outcome)
     return span
 end
 
--- A submitted gear bid is not proof of delivery. Never create a saved purchase on silence.
-local function GearUnanswered(outcome)
-    local why = "No answer for " .. Name(buying.item) .. ". Check your mail before trying again."
-    print("Olsen Forever: " .. why)
-    CancelPurchase(why, outcome)
+-- The server may have accepted the purchase. Keep the retry guard separate
+-- from ownership, even if the player switches pages or reopens the auction house.
+local function Pending(id)
+    local order = uncertain[id]
+    if order and GetTime() >= order.untilTime then
+        uncertain[id] = nil
+        if pendingCommodity == id then pendingCommodity = nil end
+        D.Event("debug", "Auction", "UncertainExpired", nil, order.auction)
+        return nil
+    end
+    return order
+end
+
+local function Blocked(id)
+    if Pending(id) then return id end
+    if pendingCommodity and Pending(pendingCommodity) and not gear[id]
+        and C_Item.GetItemMaxStackSizeByID(id) ~= 1 then return pendingCommodity end
+end
+
+local function Unanswered(outcome)
+    local order = buying
+    EndPurchase(outcome)
+    order.span, order.untilTime = nil, GetTime() + GRACE
+    uncertain[order.item], buying = order, nil
+    if not order.single then pendingCommodity = order.item end
+    Forget(order.item)
+    print("Olsen Forever: No answer for " .. Name(order.item) .. ". Check your mail before trying again.")
 end
 
 function ns.SetAuctionOpen(open)
     if buying then
-        if gear[buying.item] then GearUnanswered("GearUnknownOnReset")
-        elseif buying.confirmed then Bought("AssumedOnReset") else CancelPurchase(nil, "CancelledOnReset") end
+        if buying.confirmed then Unanswered("UncertainOnReset") else CancelPurchase(nil, "CancelledOnReset") end
     end
     EndLookup("Reset")
     isOpen, message, current = open, nil, nil
@@ -115,6 +143,7 @@ function ns.SetAuctionOpen(open)
     wipe(gear)
     wipe(versions)
     if open then
+        for id in pairs(uncertain) do Pending(id) end -- discard expired guards
         wipe(skipped)
         wipe(usual)
         -- before our own searches can change them
@@ -163,7 +192,10 @@ function Auction.ScanPrice(id)
 end
 
 local function IsSingle(id)
-    return gear[id] ~= nil or C_Item.GetItemMaxStackSizeByID(id) == 1
+    if gear[id] then return true end
+    local size = C_Item.GetItemMaxStackSizeByID(id)
+    if not size or size < 1 then return nil end
+    return size == 1
 end
 
 -- Gear that was not named with AddGear could be any version, so that is left to you.
@@ -177,7 +209,15 @@ end
 
 -- Looks up one missing price. Returns whether there was one to look up.
 local function LookUp(id)
-    if IsYours(id) or HasQuote(id) or (asked[id] and GetTime() - asked[id] <= PATIENCE) then return false end
+    if Pending(id) or IsYours(id) or HasQuote(id) or (asked[id] and GetTime() - asked[id] <= PATIENCE) then return false end
+    local single = IsSingle(id)
+    if single == nil then
+        if loading[id] and GetTime() - loading[id] < PATIENCE then return false end
+        loading[id] = GetTime()
+        if C_Item.RequestLoadItemDataByID then C_Item.RequestLoadItemDataByID(id) end
+        D.Event("debug", "Auction", "AwaitingItemData", nil, id)
+        return false
+    end
     if not C_AuctionHouse.IsThrottledMessageSystemReady() then
         D.Count("Auction", "ThrottledAttempts")
         D.Event("trace", "Auction", "SearchThrottled")
@@ -196,7 +236,7 @@ local function LookUp(id)
         return true
     end
     local itemKey = versions[id] or C_AuctionHouse.MakeItemKey(id)
-    local sort = IsSingle(id) and BY_BUYOUT or BY_PRICE
+    local sort = single and BY_BUYOUT or BY_PRICE
     local span = D.Begin("Auction", "Search", nil, "request")
     lookup.span = span
     D.Count("Auction", "SearchAttempts")
@@ -213,16 +253,11 @@ function Auction.Update(client, key, list, all)
     if not isOpen then return end
     if buying then
         if GetTime() - buying.at < PATIENCE then return end
-        if gear[buying.item] then
-            GearUnanswered("GearTimeout")
-            return
-        end
         if buying.confirmed then
-            print("Olsen Forever: no answer for the last purchase. Check your mail before buying more " .. Name(buying.item) .. ".")
-            Bought("AssumedOnTimeout")
-            return -- the list still counts it as missing
+            Unanswered("UncertainOnTimeout")
+        else
+            CancelPurchase("The auction house did not answer. Try again.", "QuoteTimeout")
         end
-        CancelPurchase("The auction house did not answer. Try again.", "QuoteTimeout")
     end
     if not MayBuy(client) then return end
     current = nil
@@ -274,11 +309,12 @@ end
 local function ReadBrowse()
     local id = lookup and lookup.item
     if not isOpen or not gear[id] or versions[id] or not lookup.answered then return end
-    local waiting = false
+    local waiting, related = false, false
     for _, result in ipairs(C_AuctionHouse.GetBrowseResults()) do
         if result.itemKey.itemID == gear[id].item then
+            related = true
             local info = C_AuctionHouse.GetItemKeyInfo(result.itemKey)
-            if not info then
+            if not info or not info.itemName then
                 waiting = true -- the game asks for its name and tells when it comes
             elseif info.itemName == gear[id].name then
                 versions[id] = result.itemKey
@@ -288,6 +324,12 @@ local function ReadBrowse()
     end
     if waiting then return end
     if C_AuctionHouse.HasFullBrowseResults() then
+        -- A complete list with no matching base item may belong to another
+        -- query. Let the manual queue report "No reply" if nothing matches.
+        if not related then
+            D.Event("debug", "Auction", "UnverifiedBrowse", lookup.span)
+            return
+        end
         return SetQuote(id, 0, 0)
     else
         local span = lookup.span
@@ -302,7 +344,7 @@ end
 function ns.OnBrowseResults()
     -- Browse events carry no request ID. Only a matching name identifies a version.
     local candidate = lookup and gear[lookup.item] and not versions[lookup.item]
-    if lookup then lookup.answered = true end
+    if candidate then lookup.answered = true end
     local request = ReadBrowse()
     D.Event("trace", "Auction", candidate and "BrowseCandidate" or "UnmatchedBrowseResults", request)
     return request
@@ -346,6 +388,7 @@ function Auction.CheckGear(client, id, pause)
     -- Without a piece to check, only a gear lookup is dropped: CheckItem's may still be coming.
     if lookup and lookup.item ~= id and (id or gear[lookup.item]) then DropLookup() end
     if not id or not gear[id] or not wants[id] then return end
+    if Pending(id) then return "pending" end
     if HasQuote(id) then return quotes[id].amount > 0 and "found" or "missing" end
     if lookup then
         if GetTime() - lookup.at <= PATIENCE then return end
@@ -356,19 +399,35 @@ function Auction.CheckGear(client, id, pause)
 end
 
 function ns.OnAuctionResults(id)
-    if not lookup or lookup.item ~= id then D.Event("trace", "Auction", "UnmatchedCommodityResults") end
+    if not lookup or lookup.item ~= id then
+        D.Event("trace", "Auction", "UnmatchedCommodityResults")
+        return
+    end
     local wanted = wants[id]
-    if not isOpen or not wanted or IsSingle(id) or buying and buying.item == id then return end
+    if not isOpen or not wanted or IsSingle(id) ~= false or buying and buying.item == id then return end
     local amount, total, each = 0, 0, nil
-    for i = 1, C_AuctionHouse.GetNumCommoditySearchResults(id) do
+    local rows = C_AuctionHouse.GetNumCommoditySearchResults(id)
+    for i = 1, rows do
+        if each and amount >= wanted then break end
         local offer = C_AuctionHouse.GetCommoditySearchResultInfo(id, i)
-        if not offer or each and amount >= wanted then break end
+        if not offer then return end
         local others = offer.quantity - (offer.numOwnerItems or 0)
         if others > 0 then
             local take = math.min(others, wanted - amount)
             each = each or offer.unitPrice
             amount, total = amount + take, total + take * offer.unitPrice
         end
+    end
+    -- An incomplete page can still cover the whole requested amount.
+    local ah = C_AuctionHouse
+    if (not each or amount < wanted) and ah.HasFullCommoditySearchResults
+        and not ah.HasFullCommoditySearchResults(id) then
+        D.Event("debug", "Auction", "PartialCommodityResults", lookup.span, rows)
+        if ah.RequestMoreCommoditySearchResults and lookup.more ~= rows then
+            lookup.more = rows
+            ah.RequestMoreCommoditySearchResults(id)
+        end
+        return
     end
     return SetQuote(id, amount, total, each)
 end
@@ -446,6 +505,10 @@ function Auction.State(client, key)
         return nil, false, message
     end
     local name = Name(current)
+    local pending = Blocked(current)
+    if pending then
+        return "Check mail for " .. Name(pending), false, "Awaiting confirmation. You can skip this item.", true
+    end
     if IsYours(current) then
         return ("Buy %d %s yourself"):format(wants[current], name), false, "The button can't buy gear. Skip it when you have it.", true
     end
@@ -466,6 +529,7 @@ end
 -- many it buys and what they cost.
 function Auction.ItemState(client, id)
     if (wants[id] or 0) == 0 or IsYours(id) or not MayBuy(client) then return end
+    if Blocked(id) then return "Check mail", false end
     if buying and buying.item == id then return "Buying", false end
     if not HasQuote(id) then return "...", false end
     local quote = quotes[id]
@@ -477,8 +541,10 @@ function Auction.ItemState(client, id)
 end
 
 -- For a button that buys one more: whether it can be pressed, the price if known, whether that is
--- high, whether it was pressed once at a high price, and whether there is none for sale.
+-- high, whether it was pressed once at a high price, whether there is none for sale,
+-- and whether a previous purchase must be checked in the mail.
 function Auction.OneState(client, id)
+    if Blocked(id) then return false, nil, nil, nil, false, true end
     local offer = wants[id] and not IsYours(id) and MayBuy(client) and HasQuote(id) and quotes[id].one
     if not offer then return false, nil, nil, nil, HasQuote(id) end
     return not buying and offer.total <= GetMoney(), offer.total, Times(id, offer) >= PRICEY, agreed[id] == offer
@@ -495,6 +561,7 @@ function Auction.Press(client, key, id, one)
         return
     end
     id = id or current
+    if Blocked(id) then D.Event("debug", "Auction", "UncertainRetryBlocked") return end
     if not wants[id] then D.Event("debug", "Auction", "ItemNotListed") return end
     if not HasQuote(id) then D.Event("debug", "Auction", "NoCurrentQuote") return end
     local quote = quotes[id]
@@ -531,7 +598,7 @@ function Auction.Press(client, key, id, one)
     DropLookup()
     buying = {
         client = client, key = key, item = id, amount = quote.amount, total = quote.total, at = GetTime(),
-        auction = quote.auction, single = quote.auction ~= nil,
+        auction = quote.auction, single = quote.auction ~= nil, gear = gear[id] ~= nil,
         span = D.Begin("Auction", "Purchase", nil, true),
     }
     -- A normal API return does not confirm the purchase. Only response events can do that.
@@ -590,11 +657,18 @@ end
 
 function ns.OnAuctionBought()
     if buying and buying.confirmed and not buying.single then return Bought("CommoditySuccess", "info") end
+    -- No item or request ID accompanies this event. Do not assign it to an old order.
+    if pendingCommodity and Pending(pendingCommodity) then
+        pendingCommodity = nil
+        D.Event("info", "Auction", "PossibleLateCommoditySuccess")
+        return
+    end
     D.Event("debug", "Auction", "UnmatchedCommoditySuccess")
 end
 
 function ns.OnAuctionFailed()
     if not buying or buying.single then
+        pendingCommodity = nil
         D.Event("debug", "Auction", "UnmatchedCommodityFailure")
         return
     end
@@ -605,6 +679,15 @@ function ns.OnAuctionFailed()
 end
 
 function ns.OnSingleBought(auction)
+    if not auction and buying and buying.single then
+        -- An anonymous response cannot distinguish a current bid from a late one.
+        for id, order in pairs(uncertain) do
+            if order.auction and Pending(id) then
+                D.Event("debug", "Auction", "AmbiguousBidSuccess")
+                return
+            end
+        end
+    end
     if buying and buying.single and (not auction or auction == buying.auction) then
         return Bought(auction and "BidMatched" or "BidSuccessWithoutID", "info")
     end
@@ -613,6 +696,23 @@ function ns.OnSingleBought(auction)
     if not auction or auction == 0 then
         D.Event("debug", "Auction", "PurchaseCompletedWithoutID")
         return
+    end
+    -- Only an exact auction ID can resolve a late bid. After a mailbox visit,
+    -- let the inbox own reconciliation: the item might already have been counted.
+    for id, order in pairs(uncertain) do
+        if order.auction == auction and Pending(id) then
+            uncertain[id] = nil
+            gone[auction] = true
+            D.Event("info", "Auction", "LateBidConfirmed", nil, auction)
+            if not order.mailVisited then
+                Credit(order)
+            else
+                -- A partial inbox may still hide this auction. Keep the retry guard.
+                uncertain[id] = order
+                order.auction = nil
+            end
+            return
+        end
     end
     D.Event("debug", "Auction", "UnmatchedBidSuccess", nil, auction)
 end
@@ -640,6 +740,7 @@ local handlers = {
     AUCTION_HOUSE_SHOW = function() ns.SetAuctionOpen(true) end,
     AUCTION_HOUSE_CLOSED = function() ns.SetAuctionOpen(false) end,
     COMMODITY_SEARCH_RESULTS_UPDATED = ns.OnAuctionResults,
+    COMMODITY_SEARCH_RESULTS_ADDED = ns.OnAuctionResults,
     ITEM_SEARCH_RESULTS_UPDATED = ns.OnSingleResults,
     AUCTION_HOUSE_BROWSE_RESULTS_UPDATED = ns.OnBrowseResults,
     AUCTION_HOUSE_BROWSE_RESULTS_ADDED = ns.OnBrowseResults,
@@ -651,7 +752,10 @@ local handlers = {
     AUCTION_HOUSE_PURCHASE_COMPLETED = ns.OnSingleBought,
     AUCTION_HOUSE_SHOW_ERROR = ns.OnAuctionError,
     AUCTION_HOUSE_THROTTLED_SYSTEM_READY = function() end, -- the listeners go on with the next price
-    MAIL_SHOW = function() ns.SetMailOpen(true) end,
+    MAIL_SHOW = function()
+        for _, order in pairs(uncertain) do order.mailVisited = true end
+        ns.SetMailOpen(true)
+    end,
     MAIL_INBOX_UPDATE = function() ns.ScanMail() end,
     MAIL_CLOSED = function() ns.SetMailOpen(false) end,
     BAG_UPDATE_DELAYED = function() ns.MailToBags() end,

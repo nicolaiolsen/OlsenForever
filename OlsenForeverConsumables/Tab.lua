@@ -147,7 +147,8 @@ local function FillOne(row, entry)
     row.plus:SetShown(editing)
     row.minus:SetShown(editing)
     row.one:SetShown(not editing)
-    local usable, price, high, agreed, none = Auction.OneState(client, entry.item)
+    local usable, price, high, agreed, none, pending = Auction.OneState(client, entry.item)
+    if pending then row.one:Fill("Check mail", "", false) return end
     row.one:Fill(agreed and "Sure?" or "Buy 1", price and UI.Coins(price) or none and "None" or "...", usable, high)
 end
 

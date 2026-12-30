@@ -311,7 +311,7 @@ end
 -- For the Dev mode panel: this session, how full the saved history is, seconds profiled.
 function D.Summary()
     if not active then return end
-    local fill = Store.Fill()
+    local fill = Store.Fill(run ~= nil)
     fill.session, fill.size, fill.dropped = Store.Status()
     fill.profiled = run and (Now() - run.start) / 1000
     return fill

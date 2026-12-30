@@ -40,30 +40,80 @@ local function Status()
     if s.dropped > 0 then events = events .. (" (%s overwritten)"):format(Count(s.dropped)) end
     local runs = ("%d of %d"):format(math.min(s.runs, s.maxRuns), s.maxRuns)
     local sessions = ("%d of %d"):format(s.sessions, s.maxSessions)
-    if s.runs > s.maxRuns then runs = AMBER .. runs .. "|r" end
-    if s.sessions >= s.maxSessions then sessions = AMBER .. sessions .. "|r" end
+    if s.lostRuns > 0 then runs = AMBER .. runs .. "|r" end
+    if s.lostSessions > 0 then sessions = AMBER .. sessions .. "|r" end
     return {
         { "This session", tostring(s.session) },
         { "Events this session", events },
         { "Profiling", s.profiled and ("%d:%02d"):format(math.floor(s.profiled / 60), math.floor(s.profiled % 60)) or "Off" },
-        { "Runs saved", runs },
-        { "Sessions saved", sessions },
+        { "Profiling runs", runs },
+        { "Recorded sessions", sessions },
     }, s
 end
 
--- The bar: how full the history will be after the next reload.
+-- Draw diagonal lines clipped to the grey segment. Reuse them as it grows.
+local HEIGHT = 21
+local function Stripes(width)
+    if bar.lossWidth == width then return end
+    bar.lossWidth = width
+    bar.loss:SetShown(width > 0)
+    if width > 0 then bar.loss:SetWidth(width) end
+    local count = 0
+    if width > 0 and bar.CreateLine then
+        for x = -HEIGHT + 5, width - 2, 7 do
+            local left, right = math.max(1, x), math.min(width - 1, x + HEIGHT)
+            if right > left then
+                count = count + 1
+                local line = bar.stripes[count]
+                if not line then
+                    line = bar:CreateLine(nil, "ARTWORK", nil, 1)
+                    line:SetThickness(2)
+                    line:SetColorTexture(0.76, 0.77, 0.80, 0.85)
+                    bar.stripes[count] = line
+                end
+                line:SetStartPoint("BOTTOMLEFT", bar, left, left - x)
+                line:SetEndPoint("BOTTOMLEFT", bar, right, right - x)
+                line:Show()
+            end
+        end
+    end
+    for i = count + 1, #bar.stripes do bar.stripes[i]:Hide() end
+end
+
 local function Update()
     local lines, s = Status()
     Fill(lines)
     bar:SetShown(s ~= nil)
     if not s then return end
-    local total = s.saved + s.current
-    local share = math.min(total / s.maxEvents, 1)
+    local share = s.retained / s.maxEvents
     local color = share >= 0.8 and RED or share >= 0.6 and YELLOW or GREEN
-    bar:SetValue(share)
-    bar:SetStatusBarColor(color[1], color[2], color[3])
-    bar.text:SetText(("History %s of %s events, %d%%%s"):format(Count(math.min(total, s.maxEvents)),
-        Count(s.maxEvents), math.floor(share * 100), total >= s.maxEvents and ", oldest drop at reload" or ""))
+    -- Show losses first. If the combined history exceeds capacity, overlay
+    -- the oldest fill, leaving a visible sliver for each retained segment.
+    local width = ns.PAGE_WIDTH
+    local scale = width / s.maxEvents
+    local old = s.retained - s.incoming
+    local pixel = math.max(1, ns.Pixel())
+    local minOld = old > 0 and pixel or 0
+    local minNew = s.incoming > 0 and pixel or 0
+    local loss = s.lost > 0 and math.min(width - minOld - minNew, math.max(4 * pixel, s.lost * scale)) or 0
+    local incomingWidth = math.min(width - loss - minOld, math.max(minNew, s.incoming * scale))
+    local oldWidth = math.min(width - loss - incomingWidth, math.max(minOld, old * scale))
+    Stripes(loss)
+    bar.saved:SetShown(old > 0)
+    if old > 0 then
+        bar.saved:SetPoint("TOPLEFT", loss, 0)
+        bar.saved:SetWidth(oldWidth)
+        bar.saved:SetColorTexture(color[1], color[2], color[3], 0.52)
+    end
+    bar.current:SetShown(s.incoming > 0)
+    if s.incoming > 0 then
+        bar.current:SetPoint("TOPLEFT", loss + oldWidth, 0)
+        bar.current:SetWidth(incomingWidth)
+        bar.current:SetColorTexture(color[1], color[2], color[3], 1)
+    end
+    local lost = s.lost > 0 and AMBER .. "   " .. Count(s.lost) .. " drop|r" or ""
+    bar.text:SetText(("After reload  %s / %s  (%d%%)%s"):format(Count(s.retained),
+        Count(s.maxEvents), math.floor(s.retained * 100 / s.maxEvents), lost))
 end
 
 local function Paint()
@@ -140,17 +190,25 @@ local function Create()
         status.rows[i] = { label, value }
     end
 
-    bar = CreateFrame("StatusBar", nil, window)
-    bar:SetPoint("BOTTOMLEFT", PAD, 10)
-    bar:SetPoint("BOTTOMRIGHT", -PAD, 10)
-    bar:SetHeight(16)
-    bar:SetStatusBarTexture("Interface\\Buttons\\WHITE8X8")
-    bar:SetMinMaxValues(0, 1)
+    bar = CreateFrame("Frame", nil, window)
+    bar:SetPoint("BOTTOMLEFT", PAD, 6)
+    bar:SetSize(ns.PAGE_WIDTH, HEIGHT)
+    bar.stripes = {}
     local back = bar:CreateTexture(nil, "BACKGROUND")
     back:SetAllPoints()
     back:SetColorTexture(19 / 255, 19 / 255, 21 / 255, 1)
+    bar.loss = bar:CreateTexture(nil, "ARTWORK")
+    bar.loss:SetPoint("TOPLEFT")
+    bar.loss:SetHeight(HEIGHT)
+    bar.loss:SetColorTexture(0.32, 0.33, 0.36, 1)
+    bar.saved = bar:CreateTexture(nil, "ARTWORK")
+    bar.saved:SetHeight(HEIGHT)
+    bar.current = bar:CreateTexture(nil, "ARTWORK")
+    bar.current:SetHeight(HEIGHT)
     bar.text = ns.Text(bar, 11, ns.TEXT)
     bar.text:SetPoint("CENTER")
+    bar.text:SetShadowColor(0, 0, 0, 1)
+    bar.text:SetShadowOffset(1, -1)
 
     -- The counts and profiling clock, once a second while it is open.
     window:SetScript("OnShow", function()
