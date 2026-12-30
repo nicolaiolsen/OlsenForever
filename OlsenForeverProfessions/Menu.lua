@@ -1,5 +1,6 @@
 -- The Professions tab in the Olsen Forever window, startup and events.
 local ADDON, ns = ...
+local D = OlsenForever.Diagnostics
 
 local DEFAULTS = { bracers = true, auto = true, arrow = true, playSound = true, sound = "BigWigs: Ready Check" }
 
@@ -55,7 +56,11 @@ end
 
 -- Runs after the main addon has dealt with the auction house, the mailbox or the bags.
 local function OnTrade(event)
-    if event == "AUCTION_HOUSE_SHOW" then OnAuctionShow() end
+    if event == "AUCTION_HOUSE_SHOW" then
+        local span = D.Begin("Professions", "AuctionOpen")
+        OnAuctionShow()
+        D.Finish(span, "Done")
+    end
     if event == "BAG_UPDATE_DELAYED" then ns.UpdateMacro() end
     ns.Refresh()
 end
@@ -94,6 +99,9 @@ events:SetScript("OnEvent", function(self, event, ...)
         OlsenForever.Diagnostics.Ready("Professions", started)
         return
     end
+    local span = D.Begin("Professions", "EventDispatch")
+    D.Count("Professions", "Events")
     handlers[event](...)
     ns.Refresh()
+    D.Finish(span, "Done")
 end)

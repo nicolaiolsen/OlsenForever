@@ -32,6 +32,12 @@ A guide window that levels Blacksmithing and Engineering from 1 to 225, and Tail
 
 Type `/fpg` to open it. The settings are in the Olsen Forever window (`/of`).
 
+## Diagnostics
+
+While Olsen Forever's tracing or profiling is on, this module records timings for event handling, window refreshes and their parts, shop plans, the macro update, and craft and buy presses. It counts frequent reads and paints, and notes events such as a started craft, a finished step 0 or a shortage, with only counts, step numbers and item IDs.
+
+A craft batch ends as Ended when it finishes or is interrupted, NotStarted if no craft began, Replaced when a new press starts another batch (usual for enchanting), or StoppedAtTarget once the step is reached.
+
 ## Files
 
 - `Guide.lua`: the steps, recipes and places, and the sums. New steps or professions go here

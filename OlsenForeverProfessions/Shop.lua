@@ -1,5 +1,6 @@
 -- One button that buys what the guide needs from the trainer or vendor you have open.
 local _, ns = ...
+local D = OlsenForever.Diagnostics
 
 local WAIT = 1.5 -- seconds after a purchase before the button works again
 
@@ -19,6 +20,7 @@ end
 
 -- The spell or item a trainer's line shows in its tooltip.
 local function ServiceID(index)
+    D.Count("Professions", "TrainerTooltips")
     local tooltip = C_TooltipInfo.GetTrainerService(index)
     if not tooltip then return end
     if tooltip.type == Enum.TooltipDataType.Spell then return tooltip.id end
@@ -27,7 +29,9 @@ end
 -- The next rank first, then recipes in the order the guide needs them.
 local function TrainerOffers()
     local lines = {}
-    for index = 1, GetNumTrainerServices() do
+    local services = GetNumTrainerServices()
+    D.Count("Professions", "TrainerServices", services)
+    for index = 1, services do
         local name, kind = GetTrainerServiceInfo(index)
         if name and kind == "available" then
             tinsert(lines, { index = index, name = name, id = ServiceID(index), cost = GetTrainerServiceCost(index) or 0 })
@@ -83,7 +87,9 @@ local function PlanVendor()
     end
 
     local plan, money = { cost = 0 }, GetMoney()
-    for index = 1, GetMerchantNumItems() do
+    local items = GetMerchantNumItems()
+    D.Count("Professions", "MerchantItems", items)
+    for index = 1, items do
         local item = GetMerchantItemID(index)
         local info = item and (wanted[item] or 0) > 0 and C_MerchantFrame.GetItemInfo(index)
         if info and info.isPurchasable and not info.hasExtendedCost and info.price > 0 then
@@ -112,7 +118,9 @@ end
 
 -- What the button says and lists. nil when there is nothing to buy here.
 function ns.ShopState()
+    local span = place and D.Begin("Professions", "ShopPlan")
     local plan = Plan()
+    D.Finish(span, "Done")
     if not plan or (#plan == 0 and not plan.short) then return end
     if #plan == 0 then return "Not enough gold", {} end
     local lines = {}
@@ -124,24 +132,44 @@ function ns.ShopState()
     return what .. ": " .. ns.Coins(plan.cost), lines, GetTime() >= lockedUntil
 end
 
-function ns.Buy()
-    if GetTime() < lockedUntil then return end
+-- Returns the outcome of the press, for diagnostics.
+local function Buy()
+    if GetTime() < lockedUntil then
+        D.Event("debug", "Professions", "BuyLocked")
+        return "Locked"
+    end
     local plan = Plan()
-    if not plan or #plan == 0 then return end
+    if plan and plan.short then
+        D.Event("info", "Professions", place == "trainer" and "TrainerShort" or "VendorShort")
+    end
+    if not plan or #plan == 0 then
+        D.Event("debug", "Professions", "NothingToBuy")
+        return "Nothing"
+    end
     lockedUntil = GetTime() + WAIT
     if place == "trainer" then
         -- From the bottom up, so learning one does not move the others.
         table.sort(plan, function(a, b) return a.index > b.index end)
         for _, offer in ipairs(plan) do BuyTrainerService(offer.index) end
-        return
+        D.Count("Professions", "TrainerBuyCalls", #plan)
+        return "Bought"
     end
+    local calls = 0
     for _, entry in ipairs(plan) do
         local most = math.max(GetMerchantItemMaxStack(entry.index) or 1, entry.stack)
         most = most - most % entry.stack
         while entry.amount > 0 do
             local amount = math.min(entry.amount, most)
             BuyMerchantItem(entry.index, amount)
+            calls = calls + 1
             entry.amount = entry.amount - amount
         end
     end
+    D.Count("Professions", "VendorBuyCalls", calls)
+    return "Bought"
+end
+
+function ns.Buy()
+    local span = D.Begin("Professions", "BuyPress")
+    D.Finish(span, Buy())
 end

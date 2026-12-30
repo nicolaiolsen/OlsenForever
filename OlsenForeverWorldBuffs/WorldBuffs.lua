@@ -2,6 +2,7 @@
 -- and when Well Fed is gained or refreshed anywhere.
 if OlsenForever.Diagnostics then OlsenForever.Diagnostics.Load(...) end -- startup timing begins here
 local ADDON = ...
+local D = OlsenForever.Diagnostics
 
 -- Every food's Well Fed is a spell of its own, but they share the name. This ID is only
 -- used for that name and the icon.
@@ -116,11 +117,13 @@ end
 
 local function ShowToast(buff)
     if moving then return end -- already on screen
+    local build = D.Begin("WorldBuffs", "ToastBuild")
     local toast = GetToast(buff)
     toast.anim:Stop()
     toast:Show()
     ArrangeToasts()
     toast.anim:Play()
+    D.Finish(build, "Done")
 end
 
 local function SetMoving(on)
@@ -150,19 +153,27 @@ local lastExpiry = {}
 local settled = false
 
 local function CheckBuffs()
+    local scan = D.Begin("WorldBuffs", "CityBuffScan")
     for _, buff in ipairs(BUFFS) do
         local ok, aura
         if buff ~= WELL_FED then -- has its own check, below
+            D.Count("WorldBuffs", "AuraBySpellID")
             ok, aura = pcall(C_UnitAuras.GetPlayerAuraBySpellID, buff.id)
         end
         if ok and not isSecret(aura) and aura then
             local expiry = aura.expirationTime
             if not isSecret(expiry) and expiry and expiry > (lastExpiry[buff.id] or 0) + 2 then
                 lastExpiry[buff.id] = expiry
-                if settled then Alert(buff) end
+                if settled then
+                    D.Event("info", "WorldBuffs", "Alert", nil, buff.id)
+                    Alert(buff)
+                else
+                    D.Event("debug", "WorldBuffs", "SilentWhileSettling")
+                end
             end
         end
     end
+    D.Finish(scan, "Done")
 end
 
 -- Only registered while in a city.
@@ -171,6 +182,7 @@ buffEvents:SetScript("OnEvent", function(_, event)
     if event == "PLAYER_REGEN_ENABLED" then
         C_Timer.After(0.5, CheckBuffs) -- catch anything combat hid
     else
+        D.Count("WorldBuffs", "AuraEvents")
         CheckBuffs()
     end
 end)
@@ -179,6 +191,7 @@ local function InCity()
     local mapID = C_Map.GetBestMapForUnit("player")
     while mapID and mapID > 0 do
         if CITIES[mapID] then return true end
+        D.Count("WorldBuffs", "MapInfoReads")
         local info = C_Map.GetMapInfo(mapID)
         mapID = info and info.parentMapID
     end
@@ -189,26 +202,38 @@ local listening = false
 local visit = 0
 
 local function UpdateListening()
+    local update = D.Begin("WorldBuffs", "UpdateListening")
     local inCity = InCity()
-    if inCity == listening then return end
+    if inCity == listening then
+        D.Finish(update, "Unchanged")
+        return
+    end
     listening = inCity
     settled = false
     visit = visit + 1
 
     if not inCity then
         buffEvents:UnregisterAllEvents()
+        D.Event("debug", "WorldBuffs", "CityLeft", update)
+        D.Finish(update, "Left")
         return
     end
 
+    D.Event("debug", "WorldBuffs", "CityEntered", update)
     buffEvents:RegisterUnitEvent("UNIT_AURA", "player")
     buffEvents:RegisterEvent("PLAYER_REGEN_ENABLED")
     CheckBuffs()
     local thisVisit = visit
     C_Timer.After(SETTLE_TIME, function()
-        if visit ~= thisVisit then return end
+        if visit ~= thisVisit then
+            D.Event("debug", "WorldBuffs", "SettleStale")
+            return
+        end
         CheckBuffs() -- note the buffs already there, silently
         settled = true
+        D.Event("debug", "WorldBuffs", "Settled")
     end)
+    D.Finish(update, "Entered")
 end
 
 ---------------------------------------------------------------- Well Fed
@@ -218,8 +243,10 @@ local lastFed = -math.huge
 
 local function CheckWellFed()
     if InCombatLockdown() then return end -- nobody eats in combat
+    D.Count("WorldBuffs", "FoodChecks")
     local name = C_Spell.GetSpellName(WELL_FED.id) -- in the game's language
     if not name then return end
+    D.Count("WorldBuffs", "AuraByName")
     local ok, aura = pcall(C_UnitAuras.GetAuraDataBySpellName, "player", name, "HELPFUL")
     if not ok or isSecret(aura) or not aura then return end
     local expiry, duration = aura.expirationTime, aura.duration
@@ -228,7 +255,12 @@ local function CheckWellFed()
     local start = expiry - duration
     if start > lastFed + 2 then
         lastFed = start
-        if GetTime() - start < FRESH_TIME then Alert(WELL_FED) end
+        if GetTime() - start < FRESH_TIME then
+            D.Event("info", "WorldBuffs", "Alert", nil, WELL_FED.id)
+            Alert(WELL_FED)
+        else
+            D.Event("debug", "WorldBuffs", "OldWellFedIgnored")
+        end
     end
 end
 

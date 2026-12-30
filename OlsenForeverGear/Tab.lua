@@ -3,6 +3,7 @@
 -- that buys it, and nothing is bought any other way.
 local _, ns = ...
 local UI, Auction = OlsenForever.UI, OlsenForever.Auction
+local D = OlsenForever.Diagnostics
 
 local PAD, ROW, HEADER = 16, 56, 26
 local TOP = PAD + 30 -- both sides start below the buttons at the top
@@ -274,17 +275,28 @@ function ns.BuildPage(frame)
     end)
     page:HookScript("OnUpdate", function(self, elapsed)
         self.wait = (self.wait or 0) + elapsed
-        if self.wait >= 0.5 then ns.Refresh() end
+        if self.wait >= 0.5 then
+            -- Timer refreshes trace one Tick, not their whole tree.
+            local tick = D.Begin("Gear", "Tick", nil, "tick")
+            ns.Refresh()
+            D.Finish(tick)
+        end
     end)
 end
 
 function ns.Refresh()
     if not (page and page:IsVisible()) then return end
     page.wait = 0
+    local refresh = D.Begin("Gear", "Refresh")
     local level = UnitLevel("player")
+    local lists = D.Begin("Gear", "Lists")
     local now, groups, all = ns.Lists(view)
+    D.Finish(lists, "Done")
     shown = all
+    local update = D.Begin("Gear", "SearchUpdate")
     ns.UpdateSearch(all, GetTime() < hoverUntil, view == "kits" and ns.KitList() or nil)
+    D.Finish(update, "Done")
+    local render = D.Begin("Gear", "Render")
     local label, ready = ns.SearchState()
     page.search.label:SetText(label)
     page.search:SetEnabled(ready and #all > 0)
@@ -296,4 +308,6 @@ function ns.Refresh()
     for _, button in ipairs(choices) do UI.SetLit(button, button.view == view) end
     local _, _, remark = Auction.State(client, "gear")
     page.note:SetText(remark or "")
+    D.Finish(render, "Done")
+    D.Finish(refresh, "Done")
 end

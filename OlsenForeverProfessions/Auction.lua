@@ -3,10 +3,14 @@
 local _, ns = ...
 
 local Auction, Mail = OlsenForever.Auction, OlsenForever.Mail
+local D = OlsenForever.Diagnostics
 
 local client = {
     name = "the profession guide",
-    onBought = function(guide) ns.char.stocked[guide.key] = true end,
+    onBought = function(guide, item)
+        ns.char.stocked[guide.key] = true
+        D.Event("info", "Professions", "Bought", nil, item)
+    end,
 }
 
 OlsenForever.TrackItems(ns.ITEMS)

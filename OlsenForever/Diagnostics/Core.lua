@@ -3,7 +3,9 @@
 -- across frames and do not charge server latency to the submitting function.
 local _, ns = ...
 local Store = ns.DiagnosticStore
-local D = { levels = { "off", "error", "warning", "info", "debug", "trace" } }
+local D = { levels = { "off", "error", "warning", "info", "debug", "trace" },
+    -- Module filter choices. A filter is "All" or these codes joined by "+".
+    modules = { "Auction", "Mail", "Consumables", "Gear", "Enchants", "SnackBar", "BuffBack", "WorldBuffs", "Professions" } }
 -- The recorder loads first, so startup timing begins before the rest of the suite.
 OlsenForever = OlsenForever or {}
 OlsenForever.Diagnostics = D
@@ -11,7 +13,7 @@ local rank = {}
 for i, level in ipairs(D.levels) do rank[level] = i end
 
 local clock, clockName, origin, opened, active, run, nextID, current, generation
-local threshold, tracing, filter = 0, false, "All"
+local threshold, tracing, filter, chosen = 0, false, "All", {}
 
 clockName, clock = "GetTimePreciseSec", GetTimePreciseSec
 if not clock then
@@ -78,7 +80,17 @@ function D.Ready(code, started)
     end
 end
 local function Selected(module)
-    return filter == "All" or module == filter
+    return filter == "All" or chosen[module] == true
+end
+
+-- Keeps known module codes, in menu order. Nothing chosen means All.
+function D.Filter(text)
+    local picked, list = {}, {}
+    for code in tostring(text or ""):gmatch("[^+]+") do picked[code] = true end
+    for _, code in ipairs(D.modules) do
+        if picked[code] then list[#list + 1] = code end
+    end
+    return #list > 0 and table.concat(list, "+") or "All"
 end
 
 -- A Lua error can interrupt a synchronous scope. Never inherit it next frame.
@@ -124,21 +136,26 @@ end
 local function Configure()
     local level = OlsenForeverDB.logLevel
     threshold = rank[level] or rank.warning
-    tracing = D.options.trace
-    filter = D.options.module
+    -- The trace level is the one that records timed steps.
+    tracing = threshold >= rank.trace
+    filter = D.Filter(D.options.module)
+    D.options.module = filter
+    chosen = {}
+    for code in filter:gmatch("[^+]+") do chosen[code] = true end
     D.level = D.levels[threshold]
 end
 function D.Configure()
     if not active then return end
     if run then
-        OlsenForeverDB.logLevel, D.options.trace, D.options.module = run.level, run.tracing, run.filter
-        print("Olsen Forever: Stop profiling before changing recording settings.")
+        if OlsenForeverDB.logLevel ~= run.level or D.Filter(D.options.module) ~= run.filter then
+            print("Olsen Forever: Stop profiling before changing recording settings.")
+        end
+        OlsenForeverDB.logLevel, D.options.module = run.level, run.filter
         return
     end
-    local level, trace, module = D.level, tracing, filter
+    local level, module = D.level, filter
     Configure()
     if D.level ~= level then D.Setting("LogLevel", D.level) end
-    if tracing ~= trace then D.Setting("Tracing", tracing and "On" or "Off") end
     if filter ~= module then D.Setting("ModuleFilter", filter) end
 end
 
@@ -154,7 +171,10 @@ end
 local function Record(level, module, name, span, value)
     if span and span.generation ~= generation then return end
     if (issecretvalue and issecretvalue(value)) or type(value) ~= "number" then value = nil end
-    Store.Append(Now(), level, module, name, span or Current(), nil, value)
+    span = span or Current()
+    -- Inside a tick, link to the tick: its children leave no trace records.
+    if span and span.quiet then span = span.quiet end
+    Store.Append(Now(), level, module, name, span, nil, value)
 end
 function D.Event(level, module, name, span, value)
     if active and rank[level] and rank[level] > rank.off and rank[level] <= threshold and Selected(module) then
@@ -167,6 +187,11 @@ local function Begin(module, name, parent, mode)
     local previous = Current()
     parent = parent or previous
     if parent and parent.generation ~= generation then parent = nil end
+    -- A timer's "tick" span is traced alone. Its children are still profiled,
+    -- but a refresh twice a second must not fill the history with its tree.
+    -- Requests and waits begun inside one are still traced, linked to the tick.
+    local quiet = parent and parent.quiet
+    if quiet and (mode == true or mode == "request") then parent, quiet = quiet, nil end
     nextID = nextID + 1
     local span = {
         module = module, name = name, start = at, id = nextID,
@@ -176,8 +201,10 @@ local function Begin(module, name, parent, mode)
         parent = parent and parent.id or 0,
         async = mode == true or mode == "request", response = mode == "response",
         children = 0, generation = generation,
-        record = tracing and Selected(module), run = run,
+        record = tracing and Selected(module) and not quiet, run = run,
+        quiet = quiet,
     }
+    if mode == "tick" then span.quiet = span end
     if not span.async then
         span.previous, span.frame = previous, GetTime()
         current = span
@@ -256,12 +283,14 @@ local function Start()
 end
 function D.Start()
     if active and not run and Safe(Start) then
+        D.options.profiling = true -- stays on through reloads, one run per session
         D.Setting("Profiling", "Started")
         return true
     end
 end
 function D.Stop()
     if not run then return end
+    D.options.profiling = nil
     local id = Safe(Stop, "Stopped")
     if id then D.Setting("Profiling", "Stopped", id) end
     return id
@@ -269,6 +298,7 @@ end
 local function Clear()
     WoW("Cancel")
     run, current, generation = nil, nil, generation + 1
+    D.options.profiling = nil
     Store.Clear()
     return true
 end
@@ -277,6 +307,14 @@ function D.Clear()
         D.Setting("Cleared", "Done")
         return true
     end
+end
+-- For the Dev mode panel: this session, how full the saved history is, seconds profiled.
+function D.Summary()
+    if not active then return end
+    local fill = Store.Fill()
+    fill.session, fill.size, fill.dropped = Store.Status()
+    fill.profiled = run and (Now() - run.start) / 1000
+    return fill
 end
 function D.Status()
     if not active then return "Diagnostics unavailable." end
@@ -297,12 +335,19 @@ local function Open()
     OlsenForeverDB = OlsenForeverDB or {}
     -- Without Dev mode the recorder always runs in regular mode.
     if not OlsenForeverDB.devMode then OlsenForeverDB.logLevel = "warning" end
-    D.options = { trace = false, module = "All" }
+    -- In Dev mode the level, module filter and profiling switch persist.
+    OlsenForeverDB.diagnostics = OlsenForeverDB.diagnostics or {}
+    D.options = OlsenForeverDB.diagnostics
+    if not OlsenForeverDB.devMode then D.options.module, D.options.profiling = "All", nil end
     Configure()
     active = true
     boot.login = Now()
-    -- The level persists in Dev mode, so record what the session starts with.
-    if OlsenForeverDB.devMode then Note("LogLevel", D.level) end
+    -- Record what the session starts with, and carry on profiling.
+    if OlsenForeverDB.devMode then
+        Note("LogLevel", D.level)
+        if filter ~= "All" then Note("ModuleFilter", filter) end
+        if D.options.profiling and not D.Start() then D.options.profiling = nil end
+    end
 end
 -- The first PLAYER_ENTERING_WORLD follows every module's PLAYER_LOGIN work.
 local function SaveBoot(initial, reloading)
@@ -314,7 +359,8 @@ end
 local function Close()
     -- Saving completed runs and the ring must not depend on a working clock,
     -- a successful final profile, or the recorder still accepting events.
-    if run then Safe(Stop, "Interrupted") end
+    -- With the switch still on, the next session starts a new run.
+    if run then Safe(Stop, D.options and D.options.profiling and "Continued" or "Interrupted") end
     if opened then Safe(Store.Close) end
     opened = false
     active, tracing, current, threshold = false, false, nil, 0

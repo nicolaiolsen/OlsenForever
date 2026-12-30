@@ -3,6 +3,7 @@
 -- Nothing is bought, and no shop is opened, until a button is clicked.
 local _, ns = ...
 local UI = OlsenForever.UI
+local D = OlsenForever.Diagnostics
 
 local STACK = 20
 local WIDTH, ROW, EDGE, GAP, BUTTON = 210, 88, 6, 4, 97
@@ -25,6 +26,7 @@ local rows = {}
 local place, vendorID -- "dialog" or "shop", and the NPC
 local order -- a click in the dialog: what to buy once the shop is open
 local queued, retries, lockedUntil = false, 0, 0
+local panelShown = false -- only for diagnostics
 local Queue
 
 -------------------------------------------------------------------------------
@@ -37,6 +39,7 @@ local function ReadVendorID()
 end
 
 local function DialogOption(icon)
+    D.Count("SnackBar", "GossipOptionReads")
     for _, option in ipairs(C_GossipInfo.GetOptions() or {}) do
         for _, key in ipairs({ "icon", "overrideIconID" }) do
             if not isSecret(option[key]) and option[key] == icon then return option.gossipOptionID end
@@ -47,7 +50,9 @@ end
 -- All food and drink in the open shop that sells for gold, whatever your level. The second
 -- value is true when the game has not loaded the whole shop yet.
 local function ReadShop()
+    local read = D.Begin("SnackBar", "ReadShop")
     local sold, count = {}, GetMerchantNumItems()
+    D.Count("SnackBar", "MerchantSlots", count)
     local loading = count == 0
     for index = 1, count do
         local id = GetMerchantItemID(index)
@@ -62,6 +67,7 @@ local function ReadShop()
             })
         end
     end
+    D.Finish(read, "Done")
     return sold, loading
 end
 
@@ -170,10 +176,12 @@ end
 
 -- Buys only if the shop still has the item at the price the button showed.
 local function BuyFromShop(id, price, lot, amount)
+    local purchase = D.Begin("SnackBar", "Purchase")
     for _, entry in ipairs((ReadShop())) do
         if entry.id == id and entry.price == price and entry.lot == lot
             and (entry.left < 0 or amount <= entry.left) then
             Rest()
+            D.Event("info", "SnackBar", "Purchase", purchase, amount)
             local most = math.max(GetMerchantItemMaxStack(entry.index) or 1, lot)
             most = most - most % lot
             while amount > 0 do
@@ -181,10 +189,14 @@ local function BuyFromShop(id, price, lot, amount)
                 BuyMerchantItem(entry.index, now)
                 amount = amount - now
             end
-            return
+            D.Finish(purchase, "Sent")
+            return true
         end
     end
+    D.Event("warning", "SnackBar", "PurchaseRefused", purchase)
     Queue(0) -- shows what the shop has now
+    D.Finish(purchase, "Refused")
+    return false
 end
 
 local function OpenShop()
@@ -193,30 +205,39 @@ local function OpenShop()
     return option and true or false
 end
 
+-- Forgets a click made in the dialog.
+local function DropOrder(outcome)
+    if order then D.Finish(order.span, outcome) end
+    order = nil
+end
+
 local function Buy(button)
     local offer, amount = button.offer, button.amount
     if not place or not offer or GetTime() < lockedUntil then return end
     if place == "shop" then return BuyFromShop(offer.id, offer.price, offer.lot, amount) end
     Rest()
+    DropOrder("Replaced")
     order = {
         vendor = vendorID, id = offer.id, price = offer.price, lot = offer.lot, amount = amount,
         expires = GetTime() + SHOP_WAIT,
     }
-    if not OpenShop() then order = nil end
+    order.span = D.Begin("SnackBar", "StockOrder", nil, true)
+    if not OpenShop() then DropOrder("NoOption") end
 end
 
 -- Carries out a click made in the dialog, now that the shop is open.
 local function FillOrder()
     if not order or place ~= "shop" then return end
     if order.vendor ~= vendorID or GetTime() > order.expires then
-        order = nil
+        DropOrder("Expired")
         return
     end
     local _, loading = ReadShop()
     if loading then return end -- tried again when the shop has loaded
     local wanted = order
     order = nil
-    BuyFromShop(wanted.id, wanted.price, wanted.lot, wanted.amount)
+    local sent = BuyFromShop(wanted.id, wanted.price, wanted.lot, wanted.amount)
+    D.Finish(wanted.span, sent and "Sent" or "Refused")
 end
 
 -------------------------------------------------------------------------------
@@ -317,14 +338,25 @@ local function Host()
     if place == "dialog" and vendorID and DialogOption(SHOP_ICON) then return GossipFrame end
 end
 
+local function HidePanel()
+    if not panel then return end
+    if panelShown then D.Event("debug", "SnackBar", "PanelHidden") end
+    panelShown = false
+    panel:Hide()
+end
+
 function ns.UpdateStock()
+    local update = D.Begin("SnackBar", "StockUpdate")
     FillOrder()
     local host = Host()
     if not host then
-        if panel then panel:Hide() end
+        HidePanel()
+        D.Finish(update, "NoHost")
         return
     end
+    local planning = D.Begin("SnackBar", "StockPlan")
     local plan, loading = Plan()
+    D.Finish(planning, "Done")
     -- An innkeeper whose shop you have not seen yet: one button that opens it.
     local isNew = place == "dialog" and not Remembered()[vendorID] and DialogOption(INN_ICON) ~= nil
     if #plan > 0 or isNew then
@@ -333,14 +365,18 @@ function ns.UpdateStock()
         for i = #plan + 1, #rows do rows[i]:Hide() end
         openButton:SetShown(isNew)
         Place(host, (isNew and openButton:GetHeight() or #plan * ROW) + 2 * EDGE)
+        if not panelShown then D.Event("debug", "SnackBar", "PanelShown") end
+        panelShown = true
         panel:Show()
-    elseif panel then
-        panel:Hide()
+    else
+        HidePanel()
     end
     if loading and retries < MAX_RETRIES then
         retries = retries + 1
+        D.Event("debug", "SnackBar", "StockLoadRetry", update, retries)
         Queue(0.5)
     end
+    D.Finish(update, "Done")
 end
 
 function Queue(delay)
@@ -373,14 +409,14 @@ for _, name in ipairs({
 end
 events:SetScript("OnEvent", function(_, event)
     if event == "GOSSIP_SHOW" then
-        order = nil
+        DropOrder("Replaced")
         return Enter("dialog")
     elseif event == "MERCHANT_SHOW" then
         return Enter("shop")
     elseif event == "GOSSIP_CLOSED" then
         return Leave("dialog")
     elseif event == "MERCHANT_CLOSED" then
-        order = nil
+        DropOrder("Closed")
         return Leave("shop")
     end
     if not place then return end

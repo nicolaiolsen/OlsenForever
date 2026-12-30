@@ -15,6 +15,13 @@ Helps you get a weapon enchant from another player: Crusader, Fiery Weapon or Sp
 - If a worn weapon doesn't go straight into the trade, it is taken off first, and a button to put it back on shows after the trade.
 - **Settings** (`/of`, tab "Enchants"): switch the tracking window or the trade panel off, or stop tracking.
 
+## Diagnostics
+
+With tracing or profiling on, Enchants records:
+
+- Steps `Refresh`, `AuctionUpdate`, `Render`, `UpdateTracker`, `UpdateTrade`, `WeaponScan`, `MaterialPanel`, `NextMove` and `TradeCompleted`, and the waits `PutInMaterials` and `PutInWeapon`.
+- Counters `BagScans`, `FreeSlotScans`, `ItemCountCalls`, `ItemInfoCalls` and `TradeChannelLookups`, plus events for tracking, steps, trades, item moves and the trade chat button. No player names or chat text are recorded.
+
 ## Files
 
 - `Enchants.lua`: the enchants, how far the tracked one is, and the tip

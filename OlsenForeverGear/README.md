@@ -17,6 +17,13 @@ Hover over **Buy** to pause other price searches. If the auction house is busy o
 
 If WoW doesn't confirm a purchase, check your mail before trying again. Only confirmed purchases count as incoming gear. To clear missing items remembered by older versions, open your mailbox at least two minutes after the attempt and let the full inbox load.
 
+## Diagnostics
+
+With tracing or profiling on, Gear records:
+
+- Steps `Refresh`, `Lists`, `SearchUpdate`, `Render`, `Catalogue`, `FindOffers`, `Collect`, `Now`, `Coming`, `Expensive`, `Free`, `ScanMail` and `Options`, and the waits `SearchGear` and `SearchRow`.
+- Counters `PriceLookups`, `Collections`, `PieceReads`, `ItemInfoCalls`, `ItemStatsCalls`, `MailAttachments` and `BestAtBuilds`, plus events for searches, purchases, the mail and settings changes. No player names are recorded.
+
 ## Files
 
 - `Items.lua`: what is sold, what the suffixes give, and the quest rewards and drops. Made from the lists behind `gear-1-39.md` and `gear-40-49.md`

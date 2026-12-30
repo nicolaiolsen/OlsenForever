@@ -4,7 +4,7 @@ local addon, ns = ...
 local Store = {}
 ns.DiagnosticStore = Store
 
-local MAX_EVENTS, MAX_RUNS, MAX_SESSIONS, MAX_BOOTS = 5000, 5, 3, 10
+local MAX_EVENTS, MAX_RUNS, MAX_SESSIONS, MAX_BOOTS = 20000, 5, 3, 10
 local history, boots, session, events, sequence, runID
 local useful -- the session holds an event other than a settings change
 local function Line(...)
@@ -59,6 +59,14 @@ end
 
 function Store.Status()
     return session.id, #events, math.max(0, sequence - MAX_EVENTS)
+end
+
+-- How full the saved history is: what earlier sessions hold, what this one adds, and the limits.
+function Store.Fill()
+    local saved, runs = 0, #session.runs
+    for _, s in ipairs(history) do saved, runs = saved + #s.events, runs + #s.runs end
+    return { saved = saved, sessions = #history, current = #events, runs = runs,
+        maxEvents = MAX_EVENTS, maxRuns = MAX_RUNS, maxSessions = MAX_SESSIONS }
 end
 
 function Store.Append(at, level, module, name, span, duration, value, outcome)

@@ -1,6 +1,7 @@
 -- The buffs each class can give, and the macros the toast's buttons run.
 if OlsenForever.Diagnostics then OlsenForever.Diagnostics.Load(...) end -- startup timing begins here
 local _, ns = ...
+local D = OlsenForever.Diagnostics
 
 -- Every rank, lowest first. All of these last an hour, except the warlock's and shaman's, who have
 -- no such buff. `greater` are the versions for a group, with the rank that is just as strong.
@@ -45,6 +46,7 @@ function ns.Plain(value)
 end
 
 local function IsKnown(id)
+    D.Count("BuffBack", "SpellKnownChecks")
     if IsPlayerSpell and IsPlayerSpell(id) then return true end
     return C_SpellBook and C_SpellBook.IsSpellKnown and C_SpellBook.IsSpellKnown(id) or false
 end
@@ -135,6 +137,7 @@ local Plain = ns.Plain
 -- The unit for a player, if the game has one now: your target, your group or a nameplate.
 local function UnitOf(guid)
     if UnitTokenFromGUID then
+        D.Count("BuffBack", "UnitTokenLookups")
         local ok, unit = pcall(UnitTokenFromGUID, guid)
         unit = ok and Plain(unit)
         if unit then return unit end
@@ -166,8 +169,10 @@ function ns.ReadBuff(unit, ranks)
     local found = false
     local rank, ends
     for _, id in ipairs(ids) do
+        D.Count("BuffBack", "SpellNameReads")
         local name = C_Spell.GetSpellName(id)
         if not name then return nil end
+        D.Count("BuffBack", "BuffReads")
         local ok, aura = pcall(C_UnitAuras.GetAuraDataBySpellName, unit, name, "HELPFUL")
         if not ok or (aura ~= nil and Plain(aura) == nil) then return nil end
         if aura then

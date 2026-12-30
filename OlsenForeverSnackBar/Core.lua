@@ -7,6 +7,7 @@ local MAX_RETRIES = 10
 local PAUSE = 0.5 -- seconds before the same button eats or drinks again
 
 local UI = OlsenForever.UI
+local D = OlsenForever.Diagnostics
 
 local bar = CreateFrame("Frame", "OlsenForeverSnackBarFrame", UIParent)
 bar:SetSize(1, 1)
@@ -259,6 +260,7 @@ local Queue
 
 function ns.Update()
     if not ns.db or dragging or InCombatLockdown() then return end
+    local update = D.Begin("SnackBar", "Update")
     Layout()
     local items, seen, loading = ns.FindItems()
     for _, b in ipairs({ foodButton, drinkButton }) do
@@ -267,8 +269,12 @@ function ns.Update()
     ns.RefreshList(items)
     if loading and retries < MAX_RETRIES then
         retries = retries + 1
+        D.Event("debug", "SnackBar", "LoadRetry", update, retries)
         Queue(1)
+    elseif loading then
+        D.Event("warning", "SnackBar", "LoadGaveUp", update)
     end
+    D.Finish(update, "Done")
 end
 
 function Queue(delay)
@@ -317,6 +323,7 @@ events:SetScript("OnEvent", function(self, event)
         StopDrag() -- the last moment the bar can still be moved
         ns.HideList()
     elseif not InCombatLockdown() then
+        D.Count("SnackBar", "UseRefresh")
         ShowUse(foodButton)
         ShowUse(drinkButton)
         if event == "BAG_UPDATE_COOLDOWN" then return end -- the bags are the same

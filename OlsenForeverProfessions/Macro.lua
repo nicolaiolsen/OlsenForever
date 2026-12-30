@@ -2,6 +2,7 @@
 -- buttons: one crafts, the other says Yes when the game asks whether to replace the enchant
 -- that was just asked for. So an enchant takes one press. It never buys anything.
 local _, ns = ...
+local D = OlsenForever.Diagnostics
 
 local NAME = "Professions"
 local TEXT = "/click OlsenForeverProfessionsPress\n/click OlsenForeverProfessionsYes"
@@ -19,6 +20,7 @@ press:SetScript("OnClick", function()
     if craft then
         ns.Press(guide)
     elseif not ns.Crafting() then
+        D.Event("info", "Professions", "CraftBlocked")
         UIErrorsFrame:AddMessage(label, 1, 0.8, 0.35)
     end
     ns.Refresh()
@@ -73,7 +75,7 @@ end
 
 -- Gives the macro the icon of the next craft. A macro you deleted stays deleted, and nothing
 -- is written while you have the macro window open.
-function ns.UpdateMacro()
+local function WriteMacro()
     if InCombatLockdown() or MacroFrame and MacroFrame:IsShown() then return end
     local index = GetMacroIndexByName(NAME)
     if index == 0 then return end
@@ -83,4 +85,10 @@ function ns.UpdateMacro()
     local icon = ns.CraftIcon(craft.recipe)
     local _, current = GetMacroInfo(index)
     if icon and icon ~= current then EditMacro(index, nil, icon) end
+end
+
+function ns.UpdateMacro()
+    local span = D.Begin("Professions", "Macro")
+    WriteMacro()
+    D.Finish(span, "Done")
 end

@@ -22,6 +22,10 @@ A small WoW Forever addon that shows who just buffed you, with a button for each
 
 Open the Olsen Forever window or type `/fbb` for the settings: the default buff (saved per character), time on screen, sound, party and raid members, trades, the timer bar, a test button and moving the toasts.
 
+## Diagnostics
+
+When Olsen Forever diagnostics are on, Buff Back records timings for buff scans and toasts, how long a toast stayed and why it closed, counts of game lookups, and plain events such as a toast shown or a cast refused. No names, units, classes, levels, spells or buff names of other players are ever recorded.
+
 ## Files
 
 - `Spells.lua`: the buffs each class can give, and the macros behind the buttons

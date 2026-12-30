@@ -2,6 +2,7 @@
 -- a button that asks for an enchanter in trade chat. One click sends one message, never more.
 local _, ns = ...
 local UI = OlsenForever.UI
+local D = OlsenForever.Diagnostics
 
 local WIDTH, EDGE = 240, 8
 local HEAD, STEP, MAT, TIP, ASK = 28, 20, 22, 22, 26 -- heights of the parts, from top to bottom
@@ -29,6 +30,7 @@ end
 
 -- Your number for the Trade channel.
 local function TradeChannel()
+    D.Count("Enchants", "TradeChannelLookups")
     for i = 1, CHANNELS do
         local ok, id, name = pcall(GetChannelName, i)
         id, name = ok and Plain(id, "number"), ok and Plain(name, "string")
@@ -142,7 +144,14 @@ local function Ask()
     local channel, message = Channel(), Message(enchant)
     if channel and message then
         local send = C_ChatInfo.SendChatMessage or SendChatMessage
-        if pcall(send, message, "CHANNEL", nil, channel) then StartRest() end
+        if pcall(send, message, "CHANNEL", nil, channel) then
+            D.Event("info", "Enchants", "AskSent")
+            StartRest()
+        else
+            D.Event("warning", "Enchants", "AskFailed")
+        end
+    else
+        D.Event("debug", "Enchants", "AskBlocked")
     end
     UpdateAsk()
 end
@@ -340,8 +349,7 @@ local function Layout(enchant)
     window:SetHeight(y + ASK + EDGE)
 end
 
-function ns.UpdateTracker()
-    if not ns.char then return end
+local function UpdateWindow()
     local enchant = ns.Pinned()
     if enchant then ns.CheckBags(enchant) end
     if not enchant or not ns.char.tracker then
@@ -356,6 +364,13 @@ function ns.UpdateTracker()
     Layout(enchant)
     UpdateAsk()
     window:Show()
+end
+
+function ns.UpdateTracker()
+    if not ns.char then return end
+    local span = D.Begin("Enchants", "UpdateTracker")
+    UpdateWindow()
+    D.Finish(span, "Done")
 end
 
 ---------------------------------------------------------------- Keeping it up to date

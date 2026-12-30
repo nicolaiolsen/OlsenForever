@@ -16,6 +16,10 @@ A small WoW Forever addon with two buttons: the best food and the best drink in 
 Open the Olsen Forever window or type `/snackbar` for icon size, spacing, direction, position lock and the vendor panel.
 The bar starts unlocked so you can move it. Lock its position to use the buttons.
 
+## Diagnostics
+
+When Olsen Forever diagnostics are on, Snack Bar records timings for bag scans, button updates, the food list, the vendor panel and purchases, counts of bag, tooltip and vendor reads, and events such as load retries, picks and refused purchases. A purchase event includes the amount. No item or vendor IDs or names are recorded.
+
 ## Files
 
 - `Picker.lua`: finds the food and drink, chooses the best, and holds the plain food texts

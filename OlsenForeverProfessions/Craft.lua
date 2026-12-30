@@ -1,6 +1,7 @@
 -- Reads your skill, bags and recipes from the game, and crafts. The game only lets an addon
 -- craft or open a profession straight from a key press or click.
 local _, ns = ...
+local D = OlsenForever.Diagnostics
 
 local TOTEM = Enum.RecipeRequirementType and Enum.RecipeRequirementType.Totem or 1
 local GAP = 1.5 -- seconds without a cast before a batch counts as over
@@ -16,15 +17,18 @@ function ns.Usable(value)
 end
 
 function ns.Count(item)
+    D.Count("Professions", "ItemCounts")
     return C_Item.GetItemCount(item) or 0
 end
 
 function ns.IsKnown(id)
+    D.Count("Professions", "KnownChecks")
     return C_SpellBook.IsSpellKnown(id, Enum.SpellBookSpellBank.Player) == true
 end
 
 -- Your skill level and its current cap. nil if you don't have the profession.
 function ns.Rank(guide)
+    D.Count("Professions", "RankLookups")
     local first, second = GetProfessions()
     for _, index in pairs({ first or false, second or false }) do
         if index then
@@ -44,6 +48,7 @@ end
 
 -- One guide per profession: the first you have not finished, else its last.
 function ns.ActiveGuides()
+    D.Count("Professions", "ActiveGuidesBuilds")
     local list, at = {}, {}
     for _, guide in ipairs(ns.GUIDES) do
         if guide.trainers[UnitFactionGroup("player")] then
@@ -103,12 +108,14 @@ end
 
 -- Is one of our batches running, and how many crafts are left, the current one included?
 function ns.Crafting()
+    D.Count("Professions", "CraftingChecks")
     if not batch then return false end
     local casting = UnitCastingInfo("player") ~= nil
     if casting then batch.last, batch.begun = GetTime(), true end
     local over = batch
     if GetTime() - over.last > (over.begun and ns.RECIPES[over.recipe].gear and ENCHANT_GAP or GAP) then
         batch = nil
+        D.Finish(over.span, over.begun and "Ended" or "NotStarted")
         if over.begun and ns.db.playSound and not ns.CanRepeat(over) then OlsenForever.PlaySound(ns.db.sound, "Map Ping") end
         return false
     end
@@ -155,6 +162,7 @@ local function MissingRequirement(id)
     for _, tool in ipairs(ns.RECIPES[id].tools or {}) do
         if ns.Count(tool) < 1 then return "Get " .. One(tool) end
     end
+    D.Count("Professions", "RequirementLookups")
     for _, need in ipairs(C_TradeSkillUI.GetRecipeRequirements(id) or {}) do
         if not need.met then
             return (need.type == TOTEM and "Needs: " or "Go to: ") .. need.name
@@ -164,6 +172,7 @@ end
 
 -- Does the craft need an anvil or the like that is not near you?
 function ns.NeedsSmithy(id)
+    D.Count("Professions", "RequirementLookups")
     for _, need in ipairs(C_TradeSkillUI.GetRecipeRequirements(id) or {}) do
         if not need.met and need.type ~= TOTEM then return true end
     end
@@ -184,6 +193,7 @@ end
 
 -- What the craft button says, and what to craft if it can be pressed.
 function ns.CraftState(guide)
+    D.Count("Professions", "CraftStates")
     local rank, cap = ns.Rank(guide)
     if not rank then return "Learn " .. guide.name .. " first" end
     local next = ns.NextCraft(guide, rank, ns.Count, cap)
@@ -236,13 +246,17 @@ end
 
 -- Where the item to enchant is: in your bags, else worn.
 local function FindGear(item)
+    local scanned = 0
     for bag = 0, NUM_BAG_SLOTS or 4 do
         for slot = 1, C_Container.GetContainerNumSlots(bag) do
+            scanned = scanned + 1
             if C_Container.GetContainerItemID(bag, slot) == item then
+                D.Count("Professions", "BagSlotScans", scanned)
                 return ItemLocation:CreateFromBagAndSlot(bag, slot)
             end
         end
     end
+    D.Count("Professions", "BagSlotScans", scanned)
     for slot = 1, 19 do
         if GetInventoryItemID("player", slot) == item then return ItemLocation:CreateFromEquipmentSlot(slot) end
     end
@@ -260,20 +274,30 @@ local function WatchBatch()
     end)
 end
 
-function ns.Press(guide)
+-- Returns the outcome of the press, for diagnostics.
+local function Press(guide)
     local _, next = ns.CraftState(guide)
-    if not next then return end
+    if not next then return "Nothing" end
     if OpenSkill() ~= guide.skill then
         C_TradeSkillUI.OpenTradeSkill(guide.skill)
-        if OpenSkill() ~= guide.skill then return end -- still loading: the next press crafts
+        if OpenSkill() ~= guide.skill then -- still loading: the next press crafts
+            D.Event("info", "Professions", "CraftStillLoading")
+            return "StillLoading"
+        end
     end
     local gear = ns.RECIPES[next.recipe].gear
     local target = gear and FindGear(gear)
-    if gear and not target then return end
+    if gear and not target then
+        D.Event("warning", "Professions", "GearNotFound")
+        return "GearNotFound"
+    end
+    if batch then D.Finish(batch.span, "Replaced") end
     batch = {
         guide = guide, recipe = next.recipe, target = next.target, total = next.now, each = CraftTime(next.recipe),
         last = GetTime(), share = 0,
     }
+    batch.span = D.Begin("Professions", "CraftBatch", nil, true)
+    D.Event("info", "Professions", "CraftStarted", batch.span, next.now)
     if gear then
         ns.askedAt = GetTime() -- the game may ask whether to replace the last enchant
         C_TradeSkillUI.CraftEnchant(next.recipe, 1, nil, target)
@@ -281,6 +305,12 @@ function ns.Press(guide)
         C_TradeSkillUI.CraftRecipe(next.recipe, next.now)
     end
     WatchBatch()
+    return "Started"
+end
+
+function ns.Press(guide)
+    local span = D.Begin("Professions", "CraftPress")
+    D.Finish(span, Press(guide))
 end
 
 -- A lucky batch reaches the step's skill level early. Closing the profession drops the rest
@@ -289,6 +319,9 @@ function ns.StopAtTarget()
     if not (batch and batch.target) then return end
     local rank = ns.Rank(batch.guide)
     if not rank or rank < batch.target then return end
-    if (C_TradeSkillUI.GetRemainingRecasts() or 0) > 0 then C_TradeSkillUI.CloseTradeSkill() end
+    if (C_TradeSkillUI.GetRemainingRecasts() or 0) > 0 then
+        D.Finish(batch.span, "StoppedAtTarget")
+        C_TradeSkillUI.CloseTradeSkill()
+    end
     batch.target = nil
 end

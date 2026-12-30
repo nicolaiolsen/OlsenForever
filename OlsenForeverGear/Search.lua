@@ -2,13 +2,25 @@
 -- can redraw or replace rows during a search, but cannot add work to this queue.
 local _, ns = ...
 local Auction = OlsenForever.Auction
+local D = OlsenForever.Diagnostics
 local client = { name = "the Gear page", onBought = ns.OnBought, manual = true }
 ns.client = client
 
 local queue, jobs, cursor = {}, {}, 1
 local searched = false
+local searchSpan -- diagnostics: the whole manual search, across refreshes
+local OUTCOMES = { found = "Found", missing = "Missing", timeout = "Timeout" }
+
+local function FinishSearch()
+    D.Finish(searchSpan, "Done")
+    searchSpan = nil
+end
 
 function ns.ResetSearch()
+    if queue[cursor] then D.Event("debug", "Gear", "SearchCancelled", searchSpan) end
+    for _, job in ipairs(queue) do D.Finish(job.span, "Cancelled") end
+    D.Finish(searchSpan, "Cancelled")
+    searchSpan = nil
     Auction.ResetGear(client)
     wipe(queue)
     wipe(jobs)
@@ -18,12 +30,14 @@ end
 function ns.StartSearch(rows)
     if queue[cursor] or Auction.Busy() or not Auction.IsOpen() or #rows == 0 then return end
     ns.ResetSearch()
+    searchSpan = D.Begin("Gear", "SearchGear", nil, true)
     searched = true
     for _, row in ipairs(rows) do
         local job = { primary = row, entry = row, attempt = 1 }
         jobs[row.item] = job
         tinsert(queue, job)
     end
+    D.Event("debug", "Gear", "SearchStarted", searchSpan, #queue)
 end
 
 function ns.SearchState()
@@ -62,25 +76,33 @@ function ns.UpdateSearch(rows, hovering, extra)
     if Auction.Busy() then return end
     local job = queue[cursor]
     while job and not active[job] do
+        D.Finish(job.span, "Dropped")
         jobs[job.primary.item] = nil
         cursor = cursor + 1
         job = queue[cursor]
     end
     if not job then
         Auction.CheckGear(client, nil) -- discard a pending lookup if its row disappeared
+        FinishSearch()
         return
     end
+    job.span = job.span or D.Begin("Gear", "SearchRow", searchSpan, true)
     job.state = "searching"
     local result = Auction.CheckGear(client, job.entry.item, hovering)
     if not result then return end
+    if result == "timeout" then D.Event("warning", "Gear", "SearchRowTimeout", job.span, job.entry.piece.item) end
     if result == "missing" and job.attempt < 3 then
         local nextRow = job.primary.alternatives and job.primary.alternatives[job.attempt]
         if nextRow then
             job.attempt = job.attempt + 1
             job.entry = nextRow
+            D.Event("debug", "Gear", "AlternativeTried", job.span, job.attempt)
             return
         end
     end
     job.state = result
+    D.Event("debug", "Gear", "SearchRowResult", job.span, job.entry.piece.item)
+    D.Finish(job.span, OUTCOMES[result])
     cursor = cursor + 1
+    if not queue[cursor] then FinishSearch() end
 end

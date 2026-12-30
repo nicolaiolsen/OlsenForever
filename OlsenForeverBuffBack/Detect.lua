@@ -3,6 +3,7 @@
 -- Only works out of combat.
 local _, ns = ...
 local Plain = ns.Plain
+local D = OlsenForever.Diagnostics
 
 local MIN_DURATION = 299 -- five minutes: skips heals over time, procs, auras and shouts
 local FRESH_TIME = 5 -- a buff cast longer ago than this is old news
@@ -36,15 +37,20 @@ local function Caster(aura)
     end
     -- A stranger without a nameplate has no unit, but the buff still knows its caster.
     if not (C_UnitAuras.GetAuraCasterGUID and UnitNameFromGUID) then return nil end
+    D.Count("BuffBack", "CasterGUIDLookups")
     local ok, guid = pcall(C_UnitAuras.GetAuraCasterGUID, "player", aura.auraInstanceID)
     guid = ok and Plain(guid)
     if not guid then return nil end
+    D.Count("BuffBack", "NameFromGUID")
     return guid, JoinName(UnitNameFromGUID(guid))
 end
 
 local function LevelOf(aura, guid)
     local unit = Plain(aura.sourceUnit)
-    if not unit and UnitTokenFromGUID then unit = Plain(UnitTokenFromGUID(guid)) end
+    if not unit and UnitTokenFromGUID then
+        D.Count("BuffBack", "UnitTokenLookups")
+        unit = Plain(UnitTokenFromGUID(guid))
+    end
     return unit and Plain(UnitLevel(unit)) or nil
 end
 
@@ -60,12 +66,18 @@ local function CheckAura(aura)
     if seen[id] and start < seen[id] + 1 then return end
 
     local buff = Plain(aura.name)
+    local resolve = D.Begin("BuffBack", "ResolveCaster")
     local guid, name = Caster(aura)
+    D.Finish(resolve, "Done")
+    if not guid or not name then D.Event("debug", "BuffBack", "CasterUnknown") end
     if not buff or not guid or not name then return end -- tried again at the next change
     seen[id] = start
 
     if not guid:find("^Player%-") or guid == UnitGUID("player") then return end
-    if not ns.db.group and IsGUIDInGroup(guid) then return end
+    if not ns.db.group and IsGUIDInGroup(guid) then
+        D.Event("debug", "BuffBack", "SuppressedGroup")
+        return
+    end
 
     local _, class = GetPlayerInfoByGUID(guid)
     ns.ShowToast({
@@ -81,11 +93,16 @@ end
 local function CheckBuffs()
     if InCombatLockdown() or not watchingSince then return end
     if C_Secrets and C_Secrets.ShouldAurasBeSecret and C_Secrets.ShouldAurasBeSecret() then return end
+    local scan = D.Begin("BuffBack", "AuraScan")
+    local reads = 0
     for i = 1, 255 do
+        reads = reads + 1
         local ok, aura = pcall(C_UnitAuras.GetAuraDataByIndex, "player", i, "HELPFUL")
-        if not ok or Plain(aura) == nil then return end
+        if not ok or Plain(aura) == nil then break end
         CheckAura(aura)
     end
+    D.Count("BuffBack", "AuraReads", reads)
+    D.Finish(scan, "Done")
 end
 
 ---------------------------------------------------------------- What you did for them
@@ -96,6 +113,11 @@ local memory = { buffed = {}, thanked = {}, dismissed = {} }
 local sentTo = {} -- who each cast on its way is aimed at, by cast
 
 function ns.Remember(name, what)
+    if what == "thanked" then
+        D.Event("debug", "BuffBack", "Thanked")
+    elseif what == "dismissed" then
+        D.Event("debug", "BuffBack", "Dismissed")
+    end
     memory[what] = memory[what] or {}
     local times, now = memory[what], GetTime()
     for other, time in pairs(times) do
@@ -176,7 +198,11 @@ local function OnTradeCompleted()
     local info = partner
     partner = nil
     if not info or not ns.db.trades then return end
-    if not ns.db.group and IsGUIDInGroup(info.guid) then return end
+    D.Event("debug", "BuffBack", "TradeCompleted")
+    if not ns.db.group and IsGUIDInGroup(info.guid) then
+        D.Event("debug", "BuffBack", "SuppressedGroup")
+        return
+    end
     ns.Forget(info.name, "thanked") -- a trade is something new to thank for
     ns.Forget(info.name, "dismissed")
     ns.ShowToast(info)
@@ -224,7 +250,7 @@ events:SetScript("OnEvent", function(_, event, ...)
         if message and message == SPELL_FAILED_AURA_BOUNCED then ns.OnCastRefused() end
     elseif event == "PLAYER_REGEN_DISABLED" then -- the last moment toasts can still be hidden
         StopWatching()
-        ns.HideToasts()
+        ns.HideToasts("Combat")
         ns.StopMoving()
     else
         StartWatching()

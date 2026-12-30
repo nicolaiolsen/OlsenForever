@@ -2,6 +2,7 @@
 -- in a straight line, so walls and ramps are yours to find.
 local _, ns = ...
 local UI, Usable = OlsenForever.UI, ns.Usable
+local D = OlsenForever.Diagnostics
 
 -- RestedXP's arrow, read from its own folder: its art is not ours to ship. Without RestedXP it
 -- is the game's own arrow. Both point up.
@@ -22,6 +23,7 @@ local function SavePosition(self)
 end
 
 local function PaintArrow(self)
+    D.Count("Professions", "ArrowPaints")
     local place = target.place
     local north, west, _, continent = UnitPosition("player")
     north, west, continent = Usable(north), Usable(west), Usable(continent)

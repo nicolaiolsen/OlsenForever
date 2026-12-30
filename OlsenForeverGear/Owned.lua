@@ -3,6 +3,7 @@
 -- A piece is { key, item, name, base, kind, slot, level, stats, link }. Its key is the item number,
 -- with ":<suffix>" after it for the greens that come in versions.
 local _, ns = ...
+local D = OlsenForever.Diagnostics
 
 local WORN = { 1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 15 } -- the character's own slot numbers
 local SLOT_OF = { -- the slot numbers used here
@@ -100,11 +101,23 @@ local function SuffixOf(link)
     end
 end
 
+-- Tallies for diagnostics, counted once after each pass over your things.
+local pieceReads, infoCalls, statsCalls = 0, 0, 0
+
+local function CountReads()
+    D.Count("Gear", "PieceReads", pieceReads)
+    D.Count("Gear", "ItemInfoCalls", infoCalls)
+    D.Count("Gear", "ItemStatsCalls", statsCalls)
+    pieceReads, infoCalls, statsCalls = 0, 0, 0
+end
+
 -- A piece that is not in the lists, from what the game says about it. Nil until the game knows it.
 local function ReadLink(link, item, slot, armor)
+    infoCalls = infoCalls + 1
     local name, _, _, _, level = C_Item.GetItemInfo(link)
     if not name then return end
     local stats = {}
+    statsCalls = statsCalls + 1
     for label, amount in pairs(C_Item.GetItemStats(link) or {}) do
         local stat = STATS[label]
         if stat then stats[stat] = math.max(stats[stat] or 0, amount) end -- some are named twice
@@ -117,6 +130,7 @@ local read = {} -- [link] = its piece, false for what is no armor
 
 local function PieceOfLink(link)
     if read[link] ~= nil then return read[link] or nil end
+    pieceReads, infoCalls = pieceReads + 1, infoCalls + 1
     local item, _, _, place, _, class, subclass = C_Item.GetItemInfoInstant(link)
     local slot = SLOT_OF[place]
     if not item or not slot or class ~= 4 then
@@ -133,6 +147,7 @@ end
 
 -- Everything you have, as { piece, where }. Forgets the purchases that have arrived.
 function ns.Collect()
+    local span = D.Begin("Gear", "Collect")
     local owned, count = {}, {}
     local function Add(link, where)
         local piece = link and PieceOfLink(link)
@@ -152,6 +167,9 @@ function ns.Collect()
         local piece = PieceOfKey(key)
         if piece then tinsert(owned, { piece = piece, where = "mail" }) end
     end
+    D.Count("Gear", "Collections")
+    CountReads()
+    D.Finish(span, "Done")
     return owned, count
 end
 
@@ -160,18 +178,22 @@ function ns.OnBought(_, key)
     if type(key) ~= "string" then return end -- an armor kit, which the mail count keeps
     local _, count = ns.Collect()
     ns.char.bought[key] = { had = count[key] or 0, at = GetServerTime(), confirmed = true }
+    D.Event("info", "Gear", "PurchaseRemembered", nil, tonumber(key:match("^%d+")))
 end
 
 -- Notes which gear waits in the mailbox. Call it while that is open.
 function ns.ScanMail()
+    local span = D.Begin("Gear", "ScanMail")
     wipe(ns.char.mail)
     local shown, total = GetInboxNumItems()
     local complete = (total or shown) <= shown
+    local attachments = 0
     for i = 1, shown do
         local _, _, _, _, _, toPay = GetInboxHeaderInfo(i)
         if toPay == nil then complete = false end
         for slot = 1, (toPay or 0) == 0 and (ATTACHMENTS_MAX_RECEIVE or 16) or 0 do
             local link = GetInboxItemLink(i, slot)
+            if link then attachments = attachments + 1 end
             if not link and GetInboxItem(i, slot) then complete = false end
             local piece = link and PieceOfLink(link)
             if piece then
@@ -185,5 +207,10 @@ function ns.ScanMail()
         for key, bought in pairs(ns.char.bought) do
             if not bought.confirmed and GetServerTime() - bought.at >= 120 then ns.char.bought[key] = nil end
         end
+    else
+        D.Event("debug", "Gear", "MailIncomplete")
     end
+    D.Count("Gear", "MailAttachments", attachments)
+    CountReads()
+    D.Finish(span, "Done")
 end

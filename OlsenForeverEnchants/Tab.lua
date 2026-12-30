@@ -2,6 +2,7 @@
 -- on the right the chosen one with its materials to buy, what they cost and the suggested tip.
 local _, ns = ...
 local UI, Auction = OlsenForever.UI, OlsenForever.Auction
+local D = OlsenForever.Diagnostics
 
 local PAD, LEFT = 16, 290 -- LEFT is the width of the list
 local BOTTOM = 12
@@ -414,13 +415,19 @@ function ns.BuildPage(frame)
     end)
     page:HookScript("OnUpdate", function(self, elapsed)
         self.wait = (self.wait or 0) + elapsed
-        if self.wait >= 0.5 then ns.Refresh() end
+        if self.wait >= 0.5 then
+            -- Timer refreshes trace one Tick, not their whole tree.
+            local tick = D.Begin("Enchants", "Tick", nil, "tick")
+            ns.Refresh()
+            D.Finish(tick)
+        end
     end)
 end
 
 function ns.Refresh()
     if not (page and page:IsVisible()) then return end
     page.wait = 0
+    local refresh = D.Begin("Enchants", "Refresh")
     local enchant = ns.Viewed()
     local key, needs = enchant and enchant.key or "none", Needs(enchant)
     if page.key ~= key then
@@ -430,15 +437,21 @@ function ns.Refresh()
         Auction.Release(client)
         Auction.Claim(client)
     end
+    local update = D.Begin("Enchants", "AuctionUpdate")
     Auction.Update(client, key, needs, true)
+    D.Finish(update, "Done")
+    local render = D.Begin("Enchants", "Render")
     SavePrices(needs)
 
     local pinned = ns.Pinned() -- only now, as the update can start tracking
     FillList(enchant, pinned)
     detail:SetShown(enchant ~= nil)
     page.hint:SetShown(enchant == nil)
-    if not enchant then return end
-    FillFacts(enchant, enchant == pinned)
-    FillRows(enchant, needs)
-    FillBuying(enchant, needs)
+    if enchant then
+        FillFacts(enchant, enchant == pinned)
+        FillRows(enchant, needs)
+        FillBuying(enchant, needs)
+    end
+    D.Finish(render, "Done")
+    D.Finish(refresh, "Done")
 end

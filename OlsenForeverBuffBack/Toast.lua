@@ -1,6 +1,7 @@
 -- The toasts: who buffed you, with a button for each buff you can give back and one to thank them.
 -- The buttons are secure, so nothing here may run in combat; toasts close as it starts.
 local _, ns = ...
+local D = OlsenForever.Diagnostics
 
 local MAX_TOASTS = 3
 local WIDTH, HEIGHT, SPACING = 300, 36, 3 -- the width with one buff icon or none
@@ -78,7 +79,7 @@ function ns.SetMoving(on)
         CreateMover()
     end
     if on then
-        ns.HideToasts()
+        ns.HideToasts("Moved")
         mover:SetWidth(Width())
         mover:ClearAllPoints()
         mover:SetPoint("TOPLEFT", UIParent, "CENTER", ns.db.x, ns.db.y)
@@ -88,15 +89,18 @@ end
 
 ---------------------------------------------------------------- One toast
 
-local function HideToast(toast)
+-- outcome: why it closes, only for diagnostics.
+local function HideToast(toast, outcome)
     if InCombatLockdown() then return end
+    D.Finish(toast.span, outcome)
+    toast.span = nil
     toast.intro:Stop()
     toast.fade:Stop()
     toast:Hide()
 end
 
-function ns.HideToasts()
-    for _, toast in ipairs(toasts) do HideToast(toast) end
+function ns.HideToasts(outcome)
+    for _, toast in ipairs(toasts) do HideToast(toast, outcome) end
 end
 
 -- Buffed and thanked: nothing left to do for them.
@@ -216,7 +220,7 @@ local function CreateButton(toast, getAction, tooltip)
     button:SetScript("PostClick", function(_, mouse)
         if mouse == "RightButton" then
             ns.Remember(toast.name, "dismissed")
-            HideToast(toast)
+            HideToast(toast, "Dismissed")
         else
             CloseIfDone(toast)
         end
@@ -357,6 +361,7 @@ end
 -- Grey with a check for what you just gave, grey with an arrow for what they have better, and the
 -- time left on what they have.
 function ns.PaintBuffs(toast)
+    local paint = D.Begin("BuffBack", "PaintBuffs")
     toast.wait = CHECK_EVERY
     for _, button in ipairs(toast.buffButtons) do
         if button:IsShown() then
@@ -370,6 +375,7 @@ function ns.PaintBuffs(toast)
             button.time:SetText(state == "has" and left and Minutes(left) or "")
         end
     end
+    D.Finish(paint, "Done")
 end
 
 local function AddAnimations(toast)
@@ -394,7 +400,7 @@ local function AddAnimations(toast)
     vanish:SetDuration(FADE_OUT)
     vanish:SetFromAlpha(1)
     vanish:SetToAlpha(0)
-    fade:SetScript("OnFinished", function() HideToast(toast) end)
+    fade:SetScript("OnFinished", function() HideToast(toast, "Faded") end)
     toast.intro, toast.fade = intro, fade
 end
 
@@ -483,17 +489,26 @@ end
 -- After you buffed someone, or chose another buff to give back.
 function ns.RefreshToasts()
     if InCombatLockdown() then return end
+    local refresh = D.Begin("BuffBack", "RefreshToasts")
     for _, toast in ipairs(toasts) do
         Arrange(toast)
         ns.PaintBuffs(toast)
         CloseIfDone(toast)
     end
+    D.Finish(refresh, "Done")
 end
 
--- info: guid, name, class, level, buff (the second line), icon. Class and level may be missing.
-function ns.ShowToast(info)
-    if InCombatLockdown() or ns.IsMoving() then return end
-    if IsDone(info.name) or ns.DidRecently(info.name, "dismissed") then return end
+-- Returns what happened, for diagnostics.
+local function BuildToast(info)
+    if InCombatLockdown() or ns.IsMoving() then return "Suppressed" end
+    if IsDone(info.name) then
+        D.Event("debug", "BuffBack", "SuppressedDone")
+        return "Suppressed"
+    end
+    if ns.DidRecently(info.name, "dismissed") then
+        D.Event("debug", "BuffBack", "SuppressedDismissed")
+        return "Suppressed"
+    end
 
     -- Another buff from someone already on screen joins their toast.
     for _, toast in ipairs(toasts) do
@@ -501,17 +516,20 @@ function ns.ShowToast(info)
             if not toast.buffs[info.buff] then
                 toast.buffs[info.buff] = true
                 toast.buffText:SetText(toast.buffText:GetText() .. ", " .. info.buff)
+                D.Event("debug", "BuffBack", "ToastMerged")
+            else
+                D.Event("debug", "BuffBack", "DuplicateIgnored")
             end
             toast.fade:Stop()
             toast.left = ns.db.seconds
             PaintThank(toast) -- a trade makes it fresh again
-            return
+            return "Merged"
         end
     end
 
     local toast = PickToast()
-    if not toast then return end
-    HideToast(toast)
+    if not toast then return "Suppressed" end
+    HideToast(toast, "Replaced")
     toast.guid, toast.name, toast.level = info.guid, info.name, info.level
     toast.buffs = { [info.buff] = true }
     toast.left, toast.shownAt = ns.db.seconds, GetTime()
@@ -535,6 +553,15 @@ function ns.ShowToast(info)
     toast:Show()
     toast.intro:Play()
     if ns.db.playSound then OlsenForever.PlaySound(ns.db.sound, "Map Ping") end
+    toast.span = D.Begin("BuffBack", "ToastLife", nil, true)
+    D.Event("debug", "BuffBack", "ToastShown")
+    return "Shown"
+end
+
+-- info: guid, name, class, level, buff (the second line), icon. Class and level may be missing.
+function ns.ShowToast(info)
+    local build = D.Begin("BuffBack", "ToastBuild")
+    D.Finish(build, BuildToast(info))
 end
 
 -- The toast whose button you clicked last, while its cast can still be on its way.
@@ -555,6 +582,7 @@ function ns.OnCastSucceeded(ranks)
     local toast = CastingToast()
     if not toast or toast.castRanks[1] ~= ranks[1] then return end
     toast.castRanks = nil
+    D.Event("debug", "BuffBack", "CastConfirmed")
     toast.refused[ranks[1]] = nil
     toast.fade:Stop()
     toast.left = ns.db.seconds
@@ -565,6 +593,7 @@ end
 function ns.OnCastRefused()
     local toast = CastingToast()
     if not toast then return end
+    D.Event("debug", "BuffBack", "CastRefused")
     toast.refused[toast.castRanks[1]] = true
     toast.castRanks = nil
     ns.PaintBuffs(toast)

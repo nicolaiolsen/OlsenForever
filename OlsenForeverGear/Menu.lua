@@ -1,12 +1,14 @@
 -- The Gear tab in the Olsen Forever window, startup, and the page in the auction house.
 local ADDON, ns = ...
 local UI = OlsenForever.UI
+local D = OlsenForever.Diagnostics
 
 local MOST_GOLD = 50 -- on the sliders for the price limit
 local BRACKETS = { "Levels 10-19", "Levels 20-29", "Levels 30-39", "Levels 40-49" }
 local LIMITS = { 1, 2, 3, 5 } -- gold a piece may cost, for each bracket
 
 local function Changed()
+    D.Event("debug", "Gear", "SettingsChanged")
     ns.Reweigh()
     ns.Refresh()
 end
@@ -43,6 +45,7 @@ OlsenForever.RegisterModule(ADDON, {
         end
         page:AddButtons({ "Reset choices", function()
             wipe(ns.char.picks)
+            D.Event("debug", "Gear", "SettingsChanged")
             ns.Refresh()
         end })
     end,

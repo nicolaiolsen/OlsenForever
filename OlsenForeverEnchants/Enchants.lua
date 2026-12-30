@@ -2,6 +2,7 @@
 -- Materials are from the game's own tables for Forever, which differ from Classic.
 if OlsenForever.Diagnostics then OlsenForever.Diagnostics.Load(...) end -- startup timing begins here
 local _, ns = ...
+local D = OlsenForever.Diagnostics
 
 -- fits: "melee" is any melee weapon, "twohand" only two-handed ones, staves included.
 -- theirs: binds when picked up, so the enchanter has to bring it.
@@ -52,6 +53,7 @@ end
 
 -- How many of a material are in your bags, and in the mail.
 function ns.Have(mat)
+    D.Count("Enchants", "ItemCountCalls")
     return C_Item.GetItemCount(mat.item) or 0, OlsenForever.Mail.Amount(mat.item)
 end
 
@@ -81,12 +83,16 @@ end
 
 function ns.Pin(enchant)
     ns.char.pin = enchant.key
+    D.Event("info", "Enchants", "EnchantPinned")
     ns.Changed()
 end
 
 -- Forgets the tracked enchant and how far it was.
 function ns.Unpin()
-    if ns.char.pin then ns.char.progress[ns.char.pin] = nil end
+    if ns.char.pin then
+        ns.char.progress[ns.char.pin] = nil
+        D.Event("info", "Enchants", "EnchantUnpinned")
+    end
     ns.char.pin = nil
     ns.Changed()
 end
@@ -121,6 +127,7 @@ function ns.SetStep(enchant, step)
     local progress = Progress(enchant)
     if ns.IsWeaponStep(enchant) or step == ENCHANT then progress.given = {} end
     progress.step = step
+    D.Event("info", "Enchants", "StepChanged", nil, step)
     -- Back at buying with everything in your bags: stay there until that changes.
     progress.stay = step == BUY and HasAll(enchant) or nil
     ns.Changed()
@@ -134,6 +141,7 @@ function ns.CheckBags(enchant)
         progress.stay = nil
     elseif not progress.stay then
         progress.step = HAND_OVER
+        D.Event("info", "Enchants", "StepChanged", nil, HAND_OVER)
         C_Timer.After(0, ns.Changed) -- so that both windows show it at once
     end
 end

@@ -3,6 +3,7 @@
 -- trade is always up to you.
 local _, ns = ...
 local UI = OlsenForever.UI
+local D = OlsenForever.Diagnostics
 
 local WIDTH, EDGE, GAP = 210, 8, 4
 local MAT, WEAPON, MOST = 26, 38, 8 -- row heights, and how many weapons are listed
@@ -34,6 +35,7 @@ end
 
 -- fn(bag, slot, info) for each filled bag slot, until it returns something.
 local function EachItem(fn)
+    D.Count("Enchants", "BagScans")
     for bag = 0, NUM_TOTAL_EQUIPPED_BAG_SLOTS or NUM_BAG_SLOTS do
         for slot = 1, C_Container.GetContainerNumSlots(bag) do
             local info = C_Container.GetContainerItemInfo(bag, slot)
@@ -45,6 +47,7 @@ end
 
 -- An empty slot in a bag that takes anything.
 local function FreeBagSlot()
+    D.Count("Enchants", "FreeSlotScans")
     for bag = 0, NUM_BAG_SLOTS do
         local free, family = C_Container.GetContainerNumFreeSlots(bag)
         if (free or 0) > 0 and (family or 0) == 0 then
@@ -53,6 +56,11 @@ local function FreeBagSlot()
             end
         end
     end
+end
+
+local function InBags(item)
+    D.Count("Enchants", "ItemCountCalls")
+    return C_Item.GetItemCount(item) or 0
 end
 
 local function InTrade(item)
@@ -93,12 +101,15 @@ end
 -- The weapons the enchant fits, worn ones first, then the best in your bags.
 local function Weapons(enchant)
     local worn, bagged = {}, {}
+    local infoCalls = 0
     local function Add(list, link, weapon)
         local id = ItemID(link)
         if not id then return end
+        infoCalls = infoCalls + 1
         local _, _, _, _, icon, class, subclass = C_Item.GetItemInfoInstant(id)
         if class ~= 2 or bit.band(FITS[enchant.fits], bit.lshift(1, subclass)) == 0 then return end
         weapon.id, weapon.link, weapon.icon = id, link, icon
+        infoCalls = infoCalls + 1
         weapon.level = C_Item.GetDetailedItemLevelInfo(link) or 0
         weapon.isEnchanted = (tonumber(link:match("item:%d+:(%d+)")) or 0) > 0
         weapon.isIn = weapon.isLocked and ItemID(GetTradePlayerItemLink(ENCHANT_SLOT)) == id or false
@@ -117,27 +128,36 @@ local function Weapons(enchant)
         return a.slot < b.slot
     end)
     for _, weapon in ipairs(bagged) do tinsert(worn, weapon) end
+    D.Count("Enchants", "ItemInfoCalls", infoCalls)
     return worn
 end
 
 ---------------------------------------------------------------- Moving things
 
+-- Ends the diagnostics wait of the current job; call it before the job is cleared.
+local function EndJob(outcome)
+    if job then D.Finish(job.span, outcome) end
+end
+
 local function Stop(why)
     if job then ClearCursor() end
+    EndJob(why and "Failed" or "Done")
     job, note = nil, why
     ns.UpdateTrade()
 end
 
 -- Starts a new job if one can start now.
-local function Start()
+local function Start(name)
     if job or not isOpen then return false end
     note = nil
     if InCombatLockdown() then
         note = "Not while you are in combat."
+        D.Event("debug", "Enchants", "CombatRefused")
     elseif GetCursorInfo() then
         note = "Put down what you are holding first."
+        D.Event("debug", "Enchants", "CursorRefused")
     else
-        job = { fails = 0 }
+        job = { fails = 0, span = D.Begin("Enchants", name, nil, true) }
     end
     ns.UpdateTrade()
     return job ~= nil
@@ -152,6 +172,7 @@ local function Await(isDone, onDone, onFail)
         if isDone() then
             onDone()
         elseif GetTime() >= deadline then
+            D.Event("warning", "Enchants", "MoveTimeout", mine.span)
             onFail()
         else
             C_Timer.After(TICK, Look)
@@ -171,13 +192,20 @@ local NextMaterial
 local function Retry()
     ClearCursor()
     job.fails = job.fails + 1
-    if job.fails >= TRIES then return Stop("The game did not take it. Put in the rest by hand.") end
+    D.Event("debug", "Enchants", "MoveRetry", job.span, job.fails)
+    if job.fails >= TRIES then
+        D.Event("warning", "Enchants", "MoveGaveUp", job.span)
+        return Stop("The game did not take it. Put in the rest by hand.")
+    end
     NextMaterial()
 end
 
 local function PlaceStack(stack)
     local slot, before = FreeTradeSlot(), InTrade(stack.item)
-    if not slot then return Stop("The trade window is full. Merge your stacks first.") end
+    if not slot then
+        D.Event("warning", "Enchants", "TradeFull", job and job.span)
+        return Stop("The trade window is full. Merge your stacks first.")
+    end
     C_Container.PickupContainerItem(stack.bag, stack.slot)
     Drop(slot)
     Await(function() return InTrade(stack.item) > before end, NextMaterial, Retry)
@@ -186,7 +214,11 @@ end
 -- Only whole stacks fit in a trade, so the right amount first becomes a stack of its own.
 local function SplitStack(stack, amount)
     local bag, slot = FreeBagSlot()
-    if not bag then return Stop("Splitting a stack needs a free bag slot.") end
+    if not bag then
+        D.Event("warning", "Enchants", "NoBagSlot", job and job.span)
+        return Stop("Splitting a stack needs a free bag slot.")
+    end
+    D.Event("debug", "Enchants", "SplitStack", job and job.span)
     C_Container.SplitContainerItem(stack.bag, stack.slot, amount)
     if GetCursorInfo() == "item" then C_Container.PickupContainerItem(bag, slot) end
     Await(function()
@@ -196,12 +228,12 @@ local function SplitStack(stack, amount)
 end
 
 -- Makes the next move, looking at the window afresh each time.
-function NextMaterial()
+local function MoveMaterial()
     local enchant = ns.Pinned()
     if not enchant then return Stop() end
     for _, mat in ipairs(enchant.mats) do
         local inside = InTrade(mat.item)
-        local left = math.min(ns.StillToGive(enchant, mat), C_Item.GetItemCount(mat.item) or 0) - inside
+        local left = math.min(ns.StillToGive(enchant, mat), InBags(mat.item)) - inside
         if left > 0 then
             local stack = ChooseStack(mat.item, left)
             if not stack then -- still locked by the last move
@@ -215,8 +247,14 @@ function NextMaterial()
     Stop()
 end
 
+function NextMaterial()
+    local span = D.Begin("Enchants", "NextMove")
+    MoveMaterial()
+    D.Finish(span, "Done")
+end
+
 local function PutInMaterials()
-    if Start() then NextMaterial() end
+    if Start("PutInMaterials") then NextMaterial() end
 end
 
 local function IsWeaponIn(weapon)
@@ -224,6 +262,7 @@ local function IsWeaponIn(weapon)
 end
 
 local function WeaponFailed()
+    D.Event("warning", "Enchants", "WeaponFailed", job and job.span)
     Stop("The game did not take it. Drag it to the bottom slot yourself.")
 end
 
@@ -238,7 +277,11 @@ end
 local function PlaceThroughBags(weapon)
     ClearCursor()
     local bag, slot = FreeBagSlot()
-    if not bag then return Stop("Taking it off needs a free bag slot.") end
+    if not bag then
+        D.Event("warning", "Enchants", "NoBagSlot", job and job.span)
+        return Stop("Taking it off needs a free bag slot.")
+    end
+    D.Event("debug", "Enchants", "ThroughBags", job and job.span)
     PickupInventoryItem(weapon.hand)
     if GetCursorInfo() == "item" then C_Container.PickupContainerItem(bag, slot) end
     Await(function()
@@ -259,7 +302,7 @@ local function PlaceWorn(weapon)
 end
 
 local function PutInWeapon(weapon)
-    if weapon.isIn or not Start() then return end
+    if weapon.isIn or not Start("PutInWeapon") then return end
     local function Place()
         if weapon.hand then PlaceWorn(weapon) else PlaceFromBag(weapon) end
     end
@@ -313,6 +356,7 @@ local function OfferAgain()
     if not again then CreateAgain() end
     again.button.label:SetText("Equip " .. (C_Item.GetItemNameByID(takenOff.id) or "your weapon") .. " again")
     again:Show()
+    D.Event("debug", "Enchants", "WeaponOffered")
 end
 
 ---------------------------------------------------------------- The panel
@@ -409,7 +453,7 @@ local function FillMat(row, enchant, mat)
         Paint(row.count, WARN)
         return
     end
-    local need, have, inside = ns.StillToGive(enchant, mat), C_Item.GetItemCount(mat.item) or 0, InTrade(mat.item)
+    local need, have, inside = ns.StillToGive(enchant, mat), InBags(mat.item), InTrade(mat.item)
     if need == 0 then
         row.count:SetText("given")
     else -- how many are in the window, whoever put them there
@@ -454,7 +498,7 @@ end
 local function LookAtMaterials(enchant)
     local canPut, isShort = false, false
     for _, mat in ipairs(enchant.mats) do
-        local need, have = ns.StillToGive(enchant, mat), C_Item.GetItemCount(mat.item) or 0
+        local need, have = ns.StillToGive(enchant, mat), InBags(mat.item)
         if math.min(need, have) > InTrade(mat.item) then canPut = true end
         if have < need then isShort = true end
     end
@@ -487,7 +531,9 @@ local function MaterialParts(enchant, parts)
 end
 
 local function WeaponParts(enchant, parts)
+    local scan = D.Begin("Enchants", "WeaponScan")
     local weapons = Weapons(enchant)
+    D.Finish(scan, "Done")
     for i = 1, math.min(#weapons, MOST) do
         weaponRows[i] = weaponRows[i] or CreateWeapon()
         FillWeapon(weaponRows[i], weapons[i])
@@ -516,6 +562,7 @@ end
 local function LeaveStep(now)
     if now == shown then return end
     if job then ClearCursor() end
+    EndJob("StepLeft")
     shown, job, note = now, nil, nil
 end
 
@@ -528,6 +575,7 @@ function ns.UpdateTrade()
         if panel then panel:Hide() end
         return
     end
+    local span = D.Begin("Enchants", "UpdateTrade")
     if not panel then Create() end
     local isWeapon = ns.IsWeaponStep(enchant)
     panel.title:SetText(enchant.label)
@@ -535,7 +583,13 @@ function ns.UpdateTrade()
     panel.step:SetText(step .. ". " .. ns.STEPS[step]) -- as in the tracking window
     local parts = { { panel.title, 20 }, { panel.step, 20 } }
     local remark
-    if isWeapon then remark = WeaponParts(enchant, parts) else MaterialParts(enchant, parts) end
+    if isWeapon then
+        remark = WeaponParts(enchant, parts)
+    else
+        local materials = D.Begin("Enchants", "MaterialPanel")
+        MaterialParts(enchant, parts)
+        D.Finish(materials, "Done")
+    end
     remark = note or remark
     if remark then
         panel.note:SetText(remark)
@@ -544,6 +598,7 @@ function ns.UpdateTrade()
     tinsert(parts, { panel.switch, 24 })
     Place(Layout(parts))
     panel:Show()
+    D.Finish(span, "Done")
 end
 
 ---------------------------------------------------------------- How the trade goes
@@ -557,18 +612,23 @@ local function Remember()
     for _, mat in ipairs(enchant.mats) do amounts[mat.item] = InTrade(mat.item) end
     local enchantment = select(5, GetTradePlayerItemInfo(ENCHANT_SLOT)) -- what the other side is putting on it
     agreed = { key = enchant.key, amounts = amounts, enchanted = enchantment ~= nil and (isSecret(enchantment) or enchantment ~= "") }
+    D.Event("debug", "Enchants", "TradeAccepted")
 end
 
 local function Completed()
     local trade, enchant = agreed, ns.Pinned()
     agreed = nil
     if not trade or not enchant or enchant.key ~= trade.key then return end
+    local span = D.Begin("Enchants", "TradeCompleted")
     if trade.enchanted then
+        D.Event("info", "Enchants", "WeaponEnchanted")
         print(("Olsen Forever: your weapon is enchanted, so %s is no longer tracked."):format(enchant.label))
         ns.Unpin()
     elseif ns.Give(enchant, trade.amounts) then
+        D.Event("info", "Enchants", "MaterialsHandedOver")
         print(("Olsen Forever: the materials for %s are handed over. Trade again to choose your weapon."):format(enchant.label))
     end
+    D.Finish(span, "Done")
 end
 
 local queued = false
@@ -595,8 +655,11 @@ events:SetScript("OnEvent", function(_, event, ...)
         return
     elseif event == "TRADE_SHOW" then
         isOpen, note, agreed = true, nil, nil
+        D.Event("debug", "Enchants", "TradeOpened")
         OfferAgain()
     elseif event == "TRADE_CLOSED" then
+        D.Event("debug", "Enchants", "TradeClosed")
+        EndJob("TradeClosed")
         isOpen, job, note = false, nil, nil
         ns.UpdateTrade()
         OfferAgain()

@@ -4,6 +4,7 @@
 --   3. conjured over regular when they restore the same
 if OlsenForever.Diagnostics then OlsenForever.Diagnostics.Load(...) end -- startup timing begins here
 local _, ns = ...
+local D = OlsenForever.Diagnostics
 
 local CONSUMABLE, FOOD_AND_DRINK = 0, 5 -- item class and subclass
 
@@ -87,10 +88,14 @@ end
 -- eligible. The second value is true when the game has not loaded the item yet.
 function ns.Inspect(id)
     if not ns.IsFoodOrDrink(id) then return nil end
+    D.Count("SnackBar", "ItemInspect")
 
+    D.Count("SnackBar", "ItemInfo")
     local name, _, _, _, minLevel = C_Item.GetItemInfo(id)
+    D.Count("SnackBar", "TooltipReads")
     local data = C_TooltipInfo.GetItemByID(id)
     if not name or not data or not data.lines then
+        D.Count("SnackBar", "ItemLoadRequests")
         C_Item.RequestLoadItemDataByID(id)
         return nil, true
     end
@@ -98,6 +103,7 @@ function ns.Inspect(id)
 
     local item = { id = id, conjured = false }
     local hasUseLine = false
+    D.Count("SnackBar", "TooltipLines", #data.lines)
     for _, line in ipairs(data.lines) do
         local text = line.leftText
         if text and text ~= "" then
@@ -126,10 +132,12 @@ end
 -- Returns every usable plain food and drink, all item IDs in the bags, and whether some
 -- item was still loading.
 function ns.FindItems()
+    local scan = D.Begin("SnackBar", "BagScan")
     local items, seen = {}, {}
-    local loading = false
+    local loading, slots = false, 0
     for bag = 0, NUM_BAG_SLOTS or 4 do
         for slot = 1, C_Container.GetContainerNumSlots(bag) or 0 do
+            slots = slots + 1
             local id = C_Container.GetContainerItemID(bag, slot)
             if id and not seen[id] then
                 seen[id] = true
@@ -139,6 +147,8 @@ function ns.FindItems()
             end
         end
     end
+    D.Count("SnackBar", "BagSlots", slots)
+    D.Finish(scan, "Done")
     return items, seen, loading
 end
 
@@ -160,6 +170,9 @@ function ns.PickItem(items, seen, kind)
         if item.id == picked then return picked, true end
     end
     -- Ran out. Bags with nothing in them at all have not been loaded yet.
-    if picked and not seen[picked] and next(seen) then ns.picked[kind] = nil end
+    if picked and not seen[picked] and next(seen) then
+        ns.picked[kind] = nil
+        D.Event("debug", "SnackBar", "PickRanOut")
+    end
     return choices[1] and choices[1].id, false
 end

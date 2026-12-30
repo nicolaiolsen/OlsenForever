@@ -1,6 +1,7 @@
 -- Decides what the guide wants next: which page to show, where the arrow leads, and when to
 -- tell you that materials run short.
 local _, ns = ...
+local D = OlsenForever.Diagnostics
 
 local SURE = 2 -- seconds a shortage must last: a craft takes materials before it gives skill
 
@@ -11,6 +12,7 @@ end
 
 function ns.Start(guide)
     ns.char.started[guide.key] = true
+    D.Event("info", "Professions", "StepZeroDone")
 end
 
 -- Ends step 0 by itself once nothing is left to buy or to collect for the first steps.
@@ -89,6 +91,7 @@ function ns.TellShortage(guide, needs)
     since[guide] = since[guide] or GetTime()
     if told[guide] or GetTime() - since[guide] < SURE then return end
     told[guide] = true
+    D.Event("info", "Professions", "MaterialsShort", nil, #needs.buy)
     local _, number = ns.CurrentStep(guide, ns.Rank(guide))
     print(("Professions: short for %s step %d: %s."):format(guide.name, number, ns.ListItems(needs.buy)))
 end

@@ -17,26 +17,33 @@ Under **General**, **Guide arrow button** adds a button to the atrocityEssential
 
 ## Diagnostics
 
-Version 1.13.0 records warnings and errors by default. It also records every login and reload, with how long each addon in the suite takes to load and start. The first detailed instruments cover the shared auction engine and the Consumables page. Lua exceptions still go to the game's error handler and BugGrabber. The recorder does not intercept chat or automatically upload data.
+The recorder keeps warnings and errors by default. It also records every login and reload, with how long each addon in the suite takes to load and start. Since 1.15.0 every module is instrumented: the shared auction engine and mailbox, Consumables, Gear, Enchants, Snack Bar, Buff Back, World Buffs and Professions. Each module README lists what it records. The mailbox, filtered as **Mail**, records opening and closing it, inbox scans, items taken into the bags, purchases it expects and items still on their way, with item IDs only. Lua exceptions still go to the game's error handler and BugGrabber. The recorder does not intercept chat or automatically upload data.
 
-The diagnostics controls and commands are available only in **Dev mode**. Open `/of` and turn it on in General. Without Dev mode the recorder runs in regular mode: warnings, errors and startup times only. Leave the filter on **All** to follow work between modules. **Status** reports the current session ID, level, tracing, profiling and event counts. **Clear history** asks before removing all diagnostic history, startup records included, and stopping the current run.
+The diagnostics controls and commands are available only in **Dev mode**. Open `/of` and turn it on in General. Without Dev mode the recorder runs in regular mode: warnings, errors and startup times only.
 
-Every change to the recording settings is logged, whatever the level: Dev mode, logging level, tracing, module filter, profiling start and stop, and clearing. With Dev mode on, each session also records the level it starts with. A session holding only settings changes is not saved, so toggling settings never pushes out a capture.
+With Dev mode on, a small **diagnostics panel** stays on screen, including after a reload. Drag it anywhere. It remembers where it is, and **-** folds it to its title bar. The Diagnostics section in `/of` has the same controls, with **Status** in place of Save & reload and the status line:
+
+- **Logging level**: off, error, warning, info, debug or trace. Debug adds actions, item IDs and refresh triggers. **Trace** also records every timed step, with trace, span and parent IDs.
+- **Module filter**: **All**, or tick any set of modules. Clearing every module returns to All. Leave it on All to follow work between modules.
+- **Profiling**: while on, collects call counts, timings, API counters and the game's own addon CPU figures. It stays on through reloads, with one run per session, until you turn it off.
+- **Save & reload** writes everything to disk. The game saves addon data only on a reload or logout, so this is how a capture reaches the analyser.
+- **Clear history** asks before removing all diagnostic history, startup records included, and stopping the current run.
+- A status table shows this session, its events, profiling time, and the saved runs and sessions against their limits. Below it a bar shows how full the history will be after the next reload: green, yellow from 60% and dark orange-red from 80%. Use it to decide whether to clear before a test.
+
+Every change to the recording settings is logged, whatever the level: Dev mode, logging level, module filter, profiling start and stop, and clearing. Each Dev mode session also records the level and filter it starts with. A session holding only settings changes is not saved, so toggling settings never pushes out a capture.
 
 | Command (Dev mode) | Effect |
 |---|---|
 | `/of diagnostics` | Show recording status |
-| `/of log debug` | Include actions, item IDs and refresh triggers. Levels are off, error, warning, info, debug and trace |
-| `/of trace on` | Include timed steps with trace, span and parent IDs. Use `/of trace off` to stop |
-| `/of profile start` | Start collecting call counts, timings and API counters |
-| `/of profile stop` | Finish the current run |
+| `/of log trace` | Set the logging level: off, error, warning, info, debug or trace |
+| `/of profile start` | Turn profiling on. `/of profile stop` turns it off |
 | `/of diagnostics clear` | Ask to clear all sessions |
 
-Logging, tracing and profiling are independent. For a detailed capture, set the log to debug, turn on tracing, start profiling, then reproduce the action. Stop profiling, turn off tracing, set the log back to warning and type `/reload`. For lower overhead when comparing timings, profile with tracing off and logging at warning. Each run records and locks the filter, log level and tracing setting until stopped.
+For a detailed capture, set the level to trace, choose the modules, turn on profiling, then reproduce the action and press **Save & reload**. For lower overhead when comparing timings, profile at warning level, without tracing. A run locks the level and filter until profiling is turned off. A page refresh on a timer traces as one Tick; its parts are still profiled.
 
-The logging level persists while Dev mode stays on. Tracing, module filters and profiling reset on login or reload. Turning off Dev mode returns to regular mode: it stops profiling, turns off tracing, resets the filter and restores warning level. A login or reload without Dev mode always starts in regular mode. A reload or logout during profiling saves an interrupted run. Only completed steps within a single run count towards its totals. Unsaved data can be lost on a crash.
+The level, filter and profiling switch persist while Dev mode stays on. Turning off Dev mode returns to regular mode: it stops profiling, resets the filter and restores warning level. A login or reload without Dev mode always starts in regular mode. A run cut by a reload while profiling is still on is saved as Continued, and the next session starts a new one. A logout or crash is otherwise saved as Interrupted. Only completed steps within a single run count towards its totals. Unsaved data can be lost on a crash.
 
-The account's `SavedVariables/OlsenForever.lua` stores up to three nonempty sessions, 5,000 recent events and five runs across those sessions in `OlsenForeverDiagnosticsDB`. Startup records are kept apart, for the last ten logins and reloads, so a quiet reload never pushes out a useful recording. A long recording can overwrite the start of a trace. If the recorder fails, it warns once and stops collecting. Reload or logout still attempts to save completed profiles and retained events. The file also holds normal settings. Keep it private.
+The account's `SavedVariables/OlsenForever.lua` stores up to three nonempty sessions, 20,000 recent events and five runs across those sessions in `OlsenForeverDiagnosticsDB`. Startup records are kept apart, for the last ten logins and reloads, so a quiet reload never pushes out a useful recording. A long recording can overwrite the start of a trace. If the recorder fails, it warns once and stops collecting. Reload or logout still attempts to save completed profiles and retained events. The file also holds normal settings. Keep it private.
 
 ### Reading a recording
 

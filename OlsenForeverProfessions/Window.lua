@@ -1,7 +1,7 @@
 -- The guide window: a menu with the professions, the chosen one's step 0 or current step, and
 -- the buttons.
 local _, ns = ...
-local UI = OlsenForever.UI
+local UI, D = OlsenForever.UI, OlsenForever.Diagnostics
 
 local WIDTH, PAD, ROW = 340, 12, 20
 local INNER = WIDTH - PAD * 2
@@ -136,6 +136,7 @@ end
 
 -- Fills the craft button while a batch runs. Runs every frame, to move smoothly.
 local function PaintProgress()
+    D.Count("Professions", "ProgressPaints")
     local share = window.crafting and ns.CraftProgress(window.crafting)
     window.fill:SetShown(share ~= nil)
     if share then window.fill:SetWidth(math.max((INNER - 2) * share, 1)) end
@@ -301,7 +302,12 @@ local function Create()
     -- Walking up to an anvil fires no event, so the window looks for itself.
     window:SetScript("OnUpdate", function(self, elapsed)
         self.wait = (self.wait or 0) + elapsed
-        if self.wait >= 0.5 then ns.Refresh() end
+        if self.wait >= 0.5 then
+            -- Timer refreshes trace one Tick, not their whole tree.
+            local tick = D.Begin("Professions", "Tick", nil, "tick")
+            ns.Refresh()
+            D.Finish(tick)
+        end
         PaintProgress()
     end)
     window:SetScript("OnShow", function() ns.Refresh() end)
@@ -455,10 +461,18 @@ local function FillProduct(craft, range, share)
     if share > 0 then product.fill:SetWidth((STEP_BAR - 2) * math.min(share, 1)) end
 end
 
+local seenStep = {} -- by guide: the step number last shown, for diagnostics
+
 local function RefreshStep(guide, needs)
     local rank, cap = ns.Rank(guide)
     local plan = ns.PlanRank(guide)
     local step, number = ns.CurrentStep(guide, plan)
+    if number then
+        if seenStep[guide] and number > seenStep[guide] then
+            D.Event("info", "Professions", "StepAdvanced", nil, number)
+        end
+        seenStep[guide] = number
+    end
     if step then
         local craft = ns.NextCraft(guide, plan, ns.Count, cap)
         local from = number > 1 and guide.steps[number - 1].to or guide.from
@@ -487,7 +501,9 @@ local function RefreshStep(guide, needs)
         tinsert(lines, needsNote)
         if #needs.buy > 0 then color = LOW end
     end
+    local span = D.Begin("Professions", "TrainerNote")
     local trainerNote, early, trainer = TrainerNote(guide, rank, cap)
+    D.Finish(span, "Done")
     window.trainer = trainer
     if trainerNote then
         tinsert(lines, trainerNote)
@@ -503,24 +519,39 @@ end
 function ns.Refresh()
     if not (window and window:IsShown()) then return end
     window.wait = 0
+    local refresh = D.Begin("Professions", "Refresh")
     local guide = ns.Selected()
+    local span = D.Begin("Professions", "ShoppingList")
     local list = ns.ShoppingList(guide)
+    D.Finish(span, "Done")
+    span = D.Begin("Professions", "AuctionUpdate")
     ns.UpdateAuction(guide, list)
+    D.Finish(span, "Done")
+    span = D.Begin("Professions", "StockNeeds")
     local left, needs = ns.StockLeft(guide, list), ns.StepNeeds(guide)
+    D.Finish(span, "Done")
     ns.CheckStepZero(guide, left, needs)
     ns.TellShortage(guide, needs)
 
     local there
+    span = D.Begin("Professions", "Destination")
     window.place, there = ns.Destination(guide, left, needs)
+    D.Finish(span, "Done")
     if window.place or ns.IsOpen("trainer") then window.early = nil end
+    span = D.Begin("Professions", "Arrow")
     ns.PointArrow(not there and (window.place or window.early) or nil)
+    D.Finish(span, "Done")
 
     RefreshMenu(guide)
     if ns.OnStepZero(guide) or ns.IsAuctionOpen() and left.auction + left.skipped > 0 then
+        span = D.Begin("Professions", "RenderStock")
         RefreshStock(guide, list, left, needs)
     else
+        span = D.Begin("Professions", "RenderStep")
         RefreshStep(guide, needs)
     end
+    D.Finish(span, "Done")
+    D.Finish(refresh, "Done")
 end
 
 -- Opens the window, on a profession if given.

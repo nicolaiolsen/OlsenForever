@@ -3,6 +3,7 @@
 -- Tailoring and Enchanting leave its path where that costs far more.
 if OlsenForever.Diagnostics then OlsenForever.Diagnostics.Load(...) end -- startup timing begins here
 local _, ns = ...
+local D = OlsenForever.Diagnostics
 
 ns.ITEMS = {
     [2319] = "Medium Leather", [2592] = "Wool Cloth", [2605] = "Green Dye", [2835] = "Rough Stone",
@@ -288,6 +289,7 @@ end
 -- What to gather or buy, as a list of { item, need, tool }. Things the guide makes itself are
 -- broken down into their materials. count(item) says how many are in the bags.
 function ns.Materials(guide, rank, count, onlyCurrent, safe)
+    D.Count("Professions", "MaterialPlans")
     local list, byItem, stock = {}, {}, {}
 
     local function Need(item, amount, tool)

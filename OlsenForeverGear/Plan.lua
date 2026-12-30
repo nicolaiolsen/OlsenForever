@@ -2,6 +2,7 @@
 -- better than what you have.
 local _, ns = ...
 local Auction = OlsenForever.Auction
+local D = OlsenForever.Diagnostics
 
 local FIRST, LAST = 10, 49 -- the levels the lists cover
 local AHEAD = 4 -- levels that "Coming up" looks ahead
@@ -138,8 +139,10 @@ local offers -- [slot] = wearable pieces seen in the scan, nil until it is neede
 local scanned = {} -- [piece] = its price in the scan
 local hasScan = false
 local best = {} -- [slot][level] = the best score within the price limit
+local bestBuilds = 0 -- for diagnostics, counted once per ns.Lists
 
 local function Catalogue()
+    local span = D.Begin("Gear", "Catalogue")
     named, greens, free = {}, {}, {}
     for _, slot in ipairs(ns.SLOTS) do free[slot] = {} end
     for item in pairs(ns.ITEMS) do
@@ -160,16 +163,21 @@ local function Catalogue()
             tinsert(free[piece.slot], piece)
         end
     end
+    D.Finish(span, "Done")
 end
 
 local function FindOffers()
+    local span = D.Begin("Gear", "FindOffers")
     if not named then Catalogue() end
     offers, hasScan = {}, false
     wipe(scanned)
     for _, slot in ipairs(ns.SLOTS) do offers[slot] = {} end
     local database = Auctionator and Auctionator.Database
-    if not database then return end
-    local found, newest = {}, nil
+    if not database then
+        D.Finish(span, "NoDatabase")
+        return
+    end
+    local found, newest, lookups = {}, nil, 0
     local function Record(piece, price, age)
         if not piece or not age then return end
         WornFrom(piece)
@@ -178,6 +186,7 @@ local function FindOffers()
     end
     for _, piece in ipairs(named) do
         local price = database:GetPrice(piece.key)
+        lookups = lookups + 1
         if price and price > 0 then Record(piece, price, database:GetPriceAge(piece.key)) end
     end
     for _, item in ipairs(greens) do
@@ -185,6 +194,7 @@ local function FindOffers()
         for suffix in pairs(ns.SUFFIXES) do
             local key = prefix .. suffix
             local price = database:GetPrice(key)
+            lookups = lookups + 1
             -- Resolve suffix stats only for variants seen, using the same local piece data as owned gear.
             if price and price > 0 then Record(ns.Piece(item, suffix), price, database:GetPriceAge(key)) end
         end
@@ -197,6 +207,8 @@ local function FindOffers()
             tinsert(offers[piece.slot], piece)
         end
     end
+    D.Count("Gear", "PriceLookups", lookups)
+    D.Finish(span, "Done")
 end
 
 -- Looks at the last scan and the prices again.
@@ -271,6 +283,7 @@ local function BestAt(slot, level)
             if price and price <= limit then most = math.max(most, ns.Score(piece, level)) end
         end
         best[slot][level] = most
+        bestBuilds = bestBuilds + 1
     end
     return best[slot][level]
 end
@@ -488,16 +501,31 @@ function ns.Lists(view)
     wipe(mineByLevel)
     local level = UnitLevel("player")
     local now, reached, taken = {}, {}, {}
-    if level >= FIRST and level <= LAST then now, reached = Now(level, taken) end
+    if level >= FIRST and level <= LAST then
+        local span = D.Begin("Gear", "Now")
+        now, reached = Now(level, taken)
+        D.Finish(span, "Done")
+    end
     local groups = {}
     if level <= LAST and level + AHEAD >= FIRST then
         if view == "kits" then
             groups = {} -- Kits.lua fills that column
         elseif view == "free" then
+            local span = D.Begin("Gear", "Free")
             groups = Free(level)
+            D.Finish(span, "Done")
+        elseif view == "coming" then
+            local span = D.Begin("Gear", "Coming")
+            groups = { { items = Coming(level, reached, taken) } }
+            D.Finish(span, "Done")
         else
-            groups = { { items = view == "coming" and Coming(level, reached, taken)
-                or level >= FIRST and Expensive(level, reached, taken) or {} } }
+            local items = {}
+            if level >= FIRST then
+                local span = D.Begin("Gear", "Expensive")
+                items = Expensive(level, reached, taken)
+                D.Finish(span, "Done")
+            end
+            groups = { { items = items } }
         end
     end
     local all, filled = {}, {}
@@ -514,6 +542,10 @@ function ns.Lists(view)
         Register(row)
         for _, alternative in ipairs(row.alternatives or {}) do Register(alternative) end
     end
+    if bestBuilds > 0 then
+        D.Count("Gear", "BestAtBuilds", bestBuilds)
+        bestBuilds = 0
+    end
     return now, filled, all
 end
 
@@ -528,6 +560,7 @@ end
 -- The upgrades to choose from for a row, the best one first. Leaves out what costs more than one
 -- that is at least as good.
 function ns.Options(row)
+    local span = D.Begin("Gear", "Options")
     local level = UnitLevel("player")
     local upgrades, options = Upgrades(row.piece.slot, level, row.mine and row.mine.score or 0), {}
     table.sort(upgrades, function(a, b)
@@ -542,6 +575,7 @@ function ns.Options(row)
         end
     end
     while #options > OPTIONS do tremove(options, 1) end -- the dearest ones
+    D.Finish(span, "Done")
     return options
 end
 

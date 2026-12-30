@@ -14,6 +14,10 @@ A small WoW Forever addon that shows a toast and optionally plays a sound when y
 
 Open the Olsen Forever window or type `/fwb` (or `/ony`) for the settings, including moving the toast.
 
+## Diagnostics
+
+When Olsen Forever diagnostics are on, World Buffs records timings for city checks, buff scans and toasts, counts of buff and map reads, and events such as entering a city or an alert. An alert includes the fixed ID of the tracked buff.
+
 ## Files
 
 - `WorldBuffs.lua`: the whole addon. The tracked buffs and cities are listed at the top

@@ -2,6 +2,7 @@
 -- puts it on the button until it runs out.
 local _, ns = ...
 local UI = OlsenForever.UI
+local D = OlsenForever.Diagnostics
 
 local WIDTH, ROW, EDGE, GAP = 290, 26, 4, 4
 local SURFACE = { 13 / 255, 13 / 255, 15 / 255, 0.97 }
@@ -13,6 +14,7 @@ local rows = {}
 local function Pick(self)
     ns.picked[opener.kind] = self.itemID
     list:Hide()
+    D.Event("debug", "SnackBar", "PickChosen")
     ns.Update()
 end
 
@@ -116,7 +118,11 @@ end
 
 -- Keeps an open list in step with the bags.
 function ns.RefreshList(items)
-    if list and list:IsShown() then Fill(items) end
+    if list and list:IsShown() then
+        local fill = D.Begin("SnackBar", "ListFill")
+        Fill(items)
+        D.Finish(fill, "Done")
+    end
 end
 
 function ns.ToggleList(button)
