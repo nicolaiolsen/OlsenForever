@@ -25,6 +25,7 @@ With tracing or profiling on, Gear records:
 
 - Steps `Refresh`, `Lists`, `SearchUpdate`, `Render`, `Catalogue`, `FindOffers`, `Collect`, `Now`, `Coming`, `Expensive`, `Free`, `ScanMail` and `Options`, and the waits `SearchGear` and `SearchRow`.
 - Counters `PriceLookups`, `Collections`, `PieceReads`, `ItemInfoCalls`, `ItemStatsCalls`, `MailAttachments` and `BestAtBuilds`, plus events for searches, purchases, the mail and settings changes. No player names are recorded.
+- Counters `Redraws`, `RefreshesQueued` and `RefreshesBatched`. Mail is still scanned as each inbox update arrives. The page then redraws once on the next frame.
 
 ## Files
 

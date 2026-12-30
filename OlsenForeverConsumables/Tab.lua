@@ -28,6 +28,7 @@ local PRICES_ONLY = {
     ITEM_KEY_ITEM_INFO_RECEIVED = true, COMMODITY_PRICE_UPDATED = true,
     COMMODITY_PRICE_UNAVAILABLE = true, COMMODITY_PURCHASE_FAILED = true, AUCTION_HOUSE_SHOW_ERROR = true,
 }
+local pending -- the trigger of a refresh waiting for the next frame, the strongest of a burst
 local view = "coming"
 local choices = {} -- the buttons at the top
 local open = {} -- the later brackets that are unfolded, by their first digit
@@ -401,19 +402,39 @@ function ns.BuildPage(frame)
     end)
     page:HookScript("OnHide", function()
         editing = false
-        now, side, all, expires = nil, nil, nil, nil
+        now, side, all, expires, pending = nil, nil, nil, nil, nil
         Auction.Release(client)
     end)
     page:HookScript("OnUpdate", function(self, elapsed)
         self.wait = (self.wait or 0) + elapsed
-        if self.wait >= 0.5 then ns.Refresh("Timer") end
+        if pending then
+            ns.Refresh(pending)
+        elseif self.wait >= 0.5 then
+            ns.Refresh("Timer")
+        end
     end)
 end
 
--- OnTrade supplies a registered event name. Local actions use fixed labels.
+-- A refresh that must rebuild the plan wins over one that only shows prices.
+local function Stronger(trigger, other)
+    if PRICES_ONLY[trigger] and other then return other end
+    return trigger
+end
+
+-- For OlsenForever.OnTrade, which gives a registered event name: a burst of them is drawn once,
+-- on the next frame. The auction work behind them has already run.
+function ns.Notify(event)
+    if not (page and page:IsVisible()) then return end
+    D.Count("Consumables", pending and "RefreshesBatched" or "RefreshesQueued")
+    pending = pending and Stronger(pending, event) or event
+end
+
+-- Local actions use fixed labels and refresh at once, which also draws a waiting refresh.
 function ns.Refresh(trigger)
     if not (page and page:IsVisible()) then return end
+    trigger, pending = Stronger(trigger, pending), nil
     page.wait = 0
+    D.Count("Consumables", "Redraws")
     local refresh = D.Begin("Consumables", REFRESH[view])
     D.Event("debug", "Consumables", trigger or "Settings", refresh)
     D.Count("Consumables", trigger or "Settings")

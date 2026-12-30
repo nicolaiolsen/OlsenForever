@@ -15,6 +15,17 @@ local client = { name = "the Enchants page" }
 local page, search, list, detail
 local bars, lines = {}, {} -- the list's frames, by category name and by enchant key
 local rows = {} -- the materials
+local pending -- the trigger of a refresh waiting for the next frame, the strongest of a burst
+local drawn -- { key, pinned, expires } of the last full redraw, which a price redraw keeps
+-- These change only prices and lookups, so the list and the enchant's text can stay. Anything
+-- else, including purchases, bags, mail and every click, redraws the whole page.
+local PRICES_ONLY = {
+    Timer = true, COMMODITY_SEARCH_RESULTS_UPDATED = true, COMMODITY_SEARCH_RESULTS_ADDED = true,
+    ITEM_SEARCH_RESULTS_UPDATED = true, AUCTION_HOUSE_THROTTLED_SYSTEM_READY = true,
+    AUCTION_HOUSE_BROWSE_RESULTS_UPDATED = true, AUCTION_HOUSE_BROWSE_RESULTS_ADDED = true,
+    ITEM_KEY_ITEM_INFO_RECEIVED = true, COMMODITY_PRICE_UPDATED = true,
+    COMMODITY_PRICE_UNAVAILABLE = true, COMMODITY_PURCHASE_FAILED = true, AUCTION_HOUSE_SHOW_ERROR = true,
+}
 
 local function Paint(text, color)
     text:SetTextColor(color[1], color[2], color[3])
@@ -276,20 +287,25 @@ local function FillCount(row, entry)
     end
 end
 
-local function FillRows(enchant, needs)
+-- With `pricesOnly` the rows are already there, for the same enchant: only buttons and counts.
+local function FillRows(enchant, needs, pricesOnly)
     local byItem = {}
     for _, entry in ipairs(needs) do byItem[entry.item] = entry end
     for i, mat in ipairs(enchant.mats) do
         rows[i] = rows[i] or CreateRow(i)
         local row, entry = rows[i], byItem[mat.item]
-        row.item, row.key = mat.item, enchant.key
-        row.icon:SetTexture(C_Item.GetItemIconByID(mat.item) or 134400)
-        row.name:SetText(mat.need .. " " .. mat.name)
+        if not pricesOnly then
+            row.item, row.key = mat.item, enchant.key
+            row.icon:SetTexture(C_Item.GetItemIconByID(mat.item) or 134400)
+            row.name:SetText(mat.need .. " " .. mat.name)
+        end
         FillBuy(row, entry)
         FillCount(row, entry)
-        row:Show()
+        if not pricesOnly then row:Show() end
     end
-    for i = #enchant.mats + 1, #rows do rows[i]:Hide() end
+    if not pricesOnly then
+        for i = #enchant.mats + 1, #rows do rows[i]:Hide() end
+    end
 end
 
 ---------------------------------------------------------------- The chosen enchant
@@ -371,14 +387,18 @@ local function CreateDetail()
     page.hint:SetText("Choose an enchant on the left")
 end
 
-local function FillFacts(enchant, isTracked)
+local function FillCost(enchant)
     local cost, tip = ns.Cost(enchant), ns.Tip(enchant)
+    detail.cost:SetText(("|cffadadadMaterials:|r %s   |cffadadadSuggested tip:|r %s"):format(
+        cost and About(cost) or "No price yet", tip and UI.Coins(tip) or "No price yet"))
+end
+
+local function FillFacts(enchant, isTracked)
     detail.icon:SetTexture(C_Spell.GetSpellTexture(enchant.spell) or 136244)
     detail.title:SetText(enchant.fullName)
     detail.about:SetText(ns.Description(enchant))
     detail.track.label:SetText(isTracked and "Stop tracking" or "Track")
-    detail.cost:SetText(("|cffadadadMaterials:|r %s   |cffadadadSuggested tip:|r %s"):format(
-        cost and About(cost) or "No price yet", tip and UI.Coins(tip) or "No price yet"))
+    FillCost(enchant)
 end
 
 -- The button that goes down the list, Skip, and the note under them.
@@ -411,21 +431,39 @@ function ns.BuildPage(frame)
     end)
     page:HookScript("OnHide", function()
         search:ClearFocus() -- or it would go on taking your keys
+        pending, drawn = nil, nil
         Auction.Release(client)
     end)
     page:HookScript("OnUpdate", function(self, elapsed)
         self.wait = (self.wait or 0) + elapsed
-        if self.wait >= 0.5 then
+        if pending then
+            ns.Refresh(pending)
+        elseif self.wait >= 0.5 then
             -- Timer refreshes trace one Tick, not their whole tree.
             local tick = D.Begin("Enchants", "Tick", nil, "tick")
-            ns.Refresh()
+            ns.Refresh("Timer")
             D.Finish(tick)
         end
     end)
 end
 
-function ns.Refresh()
+-- A refresh of the whole page wins over one of prices. nil is the whole page.
+local function Stronger(trigger, other)
+    if PRICES_ONLY[trigger] and other then return other end
+    return trigger
+end
+
+-- For OlsenForever.OnTrade: a burst of changes is drawn once, on the next frame.
+function ns.Notify(event)
     if not (page and page:IsVisible()) then return end
+    D.Count("Enchants", pending and "RefreshesBatched" or "RefreshesQueued")
+    pending = pending and Stronger(pending, event) or event
+end
+
+-- Without a trigger, as from clicks and the tracker, it redraws the whole page.
+function ns.Refresh(trigger)
+    if not (page and page:IsVisible()) then return end
+    trigger, pending = Stronger(trigger, pending), nil
     page.wait = 0
     local refresh = D.Begin("Enchants", "Refresh")
     local enchant = ns.Viewed()
@@ -444,13 +482,25 @@ function ns.Refresh()
     SavePrices(needs)
 
     local pinned = ns.Pinned() -- only now, as the update can start tracking
-    FillList(enchant, pinned)
-    detail:SetShown(enchant ~= nil)
-    page.hint:SetShown(enchant == nil)
-    if enchant then
-        FillFacts(enchant, enchant == pinned)
-        FillRows(enchant, needs)
+    -- Prices alone keep the list, the text and the rows of the same enchant. Silent changes,
+    -- such as a spell description that loads late, still show within ten seconds.
+    local pricesOnly = PRICES_ONLY[trigger] and enchant ~= nil and drawn ~= nil and drawn.key == key
+        and drawn.pinned == pinned and GetTime() < drawn.expires
+    D.Count("Enchants", pricesOnly and "PriceRedraws" or "Redraws")
+    if pricesOnly then
+        FillCost(enchant)
+        FillRows(enchant, needs, true)
         FillBuying(enchant, needs)
+    else
+        drawn = { key = key, pinned = pinned, expires = GetTime() + 10 }
+        FillList(enchant, pinned)
+        detail:SetShown(enchant ~= nil)
+        page.hint:SetShown(enchant == nil)
+        if enchant then
+            FillFacts(enchant, enchant == pinned)
+            FillRows(enchant, needs)
+            FillBuying(enchant, needs)
+        end
     end
     D.Finish(render, "Done")
     D.Finish(refresh, "Done")

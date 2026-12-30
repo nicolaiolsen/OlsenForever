@@ -149,6 +149,6 @@ login:SetScript("OnEvent", function()
     ns.char.hours = ns.char.hours or ns.MOST_HOURS -- of play to buy for at most
     -- ns.char.focus is the focus you chose
     ns.char.pricey, ns.char.added = nil, nil -- from older versions
-    OlsenForever.OnTrade(ns.Refresh)
+    OlsenForever.OnTrade(ns.Notify)
     OlsenForever.Diagnostics.Ready("Consumables", started)
 end)

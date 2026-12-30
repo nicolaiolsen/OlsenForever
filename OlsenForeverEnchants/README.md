@@ -19,10 +19,13 @@ Helps you get a weapon enchant from another player: Crusader, Fiery Weapon or Sp
 
 ## Diagnostics
 
+The auction page draws auction, mail and bag notices on the next frame, once per burst. When only prices changed, it updates the Buy buttons, counts, cost and tip, and leaves the list and the enchant's text alone. Clicks, bags, mail, purchases and tracking changes redraw the whole page, and so does the timer every ten seconds. The tip's prices are saved on every redraw.
+
 With tracing or profiling on, Enchants records:
 
 - Steps `Refresh`, `AuctionUpdate`, `Render`, `UpdateTracker`, `UpdateTrade`, `WeaponScan`, `MaterialPanel`, `NextMove` and `TradeCompleted`, and the waits `PutInMaterials` and `PutInWeapon`.
 - Counters `BagScans`, `FreeSlotScans`, `ItemCountCalls`, `ItemInfoCalls` and `TradeChannelLookups`, plus events for tracking, steps, trades, item moves and the trade chat button. No player names or chat text are recorded.
+- Counters `Redraws` and `PriceRedraws` for whole and price-only redraws, and `RefreshesQueued` and `RefreshesBatched` for the notices behind them.
 
 ## Files
 

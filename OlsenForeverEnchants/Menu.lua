@@ -34,6 +34,6 @@ login:SetScript("OnEvent", function()
     if ns.char.tracker == nil then ns.char.tracker = true end
     -- char.point is where the tracking window was dragged to
     C_Timer.After(0, ns.UpdateTracker) -- once Auctionator has its prices ready, which the tip needs
-    OlsenForever.OnTrade(ns.Refresh)
+    OlsenForever.OnTrade(ns.Notify)
     OlsenForever.Diagnostics.Ready("Enchants", started)
 end)

@@ -63,17 +63,10 @@ function ns.Display(row)
     return entry, job.state, job.attempt > 1 and job.primary.piece.name or nil
 end
 
--- `extra` rows (the armor kits) are priced only by their own buttons, never by this queue.
-function ns.UpdateSearch(rows, hovering, extra)
-    local visible, active = {}, {}
-    for _, row in ipairs(rows) do
-        local entry, job = Resolve(row)
-        tinsert(visible, entry)
-        if job then active[job] = row end
-    end
-    for _, row in ipairs(extra or {}) do tinsert(visible, row) end
-    Auction.Update(client, "gear", visible, false)
-    if Auction.Busy() then return end
+-- One step of the queue. True when it moved on (a row finished or an alternative is next),
+-- so the caller looks up the next one at once. If the auction house is still throttled,
+-- that lookup waits for the game's "ready", which then reaches this page.
+local function Step(active, hovering)
     local job = queue[cursor]
     while job and not active[job] do
         D.Finish(job.span, "Dropped")
@@ -84,12 +77,12 @@ function ns.UpdateSearch(rows, hovering, extra)
     if not job then
         Auction.CheckGear(client, nil) -- discard a pending lookup if its row disappeared
         FinishSearch()
-        return
+        return false
     end
     job.span = job.span or D.Begin("Gear", "SearchRow", searchSpan, true)
     job.state = "searching"
     local result = Auction.CheckGear(client, job.entry.item, hovering)
-    if not result then return end
+    if not result then return false end
     if result == "timeout" then D.Event("warning", "Gear", "SearchRowTimeout", job.span, job.entry.piece.item) end
     if result == "missing" and job.attempt < 3 then
         local nextRow = job.primary.alternatives and job.primary.alternatives[job.attempt]
@@ -97,12 +90,30 @@ function ns.UpdateSearch(rows, hovering, extra)
             job.attempt = job.attempt + 1
             job.entry = nextRow
             D.Event("debug", "Gear", "AlternativeTried", job.span, job.attempt)
-            return
+            return true
         end
     end
     job.state = result
     D.Event("debug", "Gear", "SearchRowResult", job.span, job.entry.piece.item)
     D.Finish(job.span, OUTCOMES[result])
     cursor = cursor + 1
-    if not queue[cursor] then FinishSearch() end
+    if not queue[cursor] then FinishSearch() return false end
+    return true
+end
+
+-- `extra` rows (the armor kits) are priced only by their own buttons, never by this queue.
+-- Runs before the page draws. After each step the rows are handed over again, so an
+-- alternative's amount is known before it is looked up. The bound only guards a loop.
+function ns.UpdateSearch(rows, hovering, extra)
+    for _ = 1, #queue * 3 + 1 do
+        local visible, active = {}, {}
+        for _, row in ipairs(rows) do
+            local entry, job = Resolve(row)
+            tinsert(visible, entry)
+            if job then active[job] = row end
+        end
+        for _, row in ipairs(extra or {}) do tinsert(visible, row) end
+        Auction.Update(client, "gear", visible, false)
+        if Auction.Busy() or not Step(active, hovering) then return end
+    end
 end

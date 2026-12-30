@@ -74,8 +74,8 @@ login:SetScript("OnEvent", function()
         if class == "MAGE" or class == "PRIEST" then ns.char.slots[9] = false end -- the shared bracers beat all
     end
     OlsenForever.OnTrade(function(event)
-        if event == "MAIL_INBOX_UPDATE" then ns.ScanMail() end
-        ns.Refresh()
+        if event == "MAIL_INBOX_UPDATE" then ns.ScanMail() end -- at once, while the mailbox is open
+        ns.Notify()
     end)
     OlsenForever.Diagnostics.Ready("Gear", started)
 end)

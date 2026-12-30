@@ -25,6 +25,7 @@ local page, left, right
 local view = "coming"
 local choices = {} -- the buttons at the top
 local shown = {} -- the rows on screen that can be bought
+local pending = false -- whether a refresh waits for the next frame
 
 local function Paint(text, color)
     text:SetTextColor(color[1], color[2], color[3])
@@ -272,12 +273,15 @@ function ns.BuildPage(frame)
     end)
     page:HookScript("OnHide", function()
         hoverUntil = 0
+        pending = false
         ns.ResetSearch()
         Auction.Release(client)
     end)
     page:HookScript("OnUpdate", function(self, elapsed)
         self.wait = (self.wait or 0) + elapsed
-        if self.wait >= 0.5 then
+        if pending then
+            ns.Refresh()
+        elseif self.wait >= 0.5 then
             -- Timer refreshes trace one Tick, not their whole tree.
             local tick = D.Begin("Gear", "Tick", nil, "tick")
             ns.Refresh()
@@ -286,9 +290,19 @@ function ns.BuildPage(frame)
     end)
 end
 
+-- For OlsenForever.OnTrade, after the mail scan: a burst of changes is drawn once, on the next
+-- frame. The search goes on from there as before, one row at a time.
+function ns.Notify()
+    if not (page and page:IsVisible()) then return end
+    D.Count("Gear", pending and "RefreshesBatched" or "RefreshesQueued")
+    pending = true
+end
+
 function ns.Refresh()
     if not (page and page:IsVisible()) then return end
+    pending = false
     page.wait = 0
+    D.Count("Gear", "Redraws")
     local refresh = D.Begin("Gear", "Refresh")
     local level = UnitLevel("player")
     local lists = D.Begin("Gear", "Lists")

@@ -41,6 +41,10 @@ local message
 local skipped, usual = {}, {} -- skipped[key][item], until the next visit
 local gear = {} -- gear[key] = { item, base, name }, for this visit
 local versions = {} -- versions[key] = the auction house's own key for that gear, once found
+local throttled = false -- a lookup or bid waited for the game's throttle since it was last ready
+local outdated = false -- listeners were told of a change that no page has drawn yet
+local unseen = false -- the same, for a change other than a price, such as bags, mail or a purchase
+local drawn = {} -- drawn[item] = the quote the page on screen shows, as of its last Update
 
 function Auction.IsSkipped(key, id)
     return skipped[key] ~= nil and skipped[key][id] == true
@@ -221,6 +225,7 @@ local function LookUp(id)
     if not C_AuctionHouse.IsThrottledMessageSystemReady() then
         D.Count("Auction", "ThrottledAttempts")
         D.Event("trace", "Auction", "SearchThrottled")
+        throttled = true
         return true -- next look tries again
     end
     asked[id] = GetTime()
@@ -250,6 +255,10 @@ end
 -- Picks the next item and keeps its price coming, or with `all` the price of each item the list
 -- is short of. Call it whenever the window refreshes.
 function Auction.Update(client, key, list, all)
+    -- The page calling this draws what it gets next. Its prices are the ones a click may buy.
+    outdated, unseen = false, false
+    wipe(drawn)
+    for id, quote in pairs(quotes) do drawn[id] = quote end
     if not isOpen then return end
     if buying then
         if GetTime() - buying.at < PATIENCE then return end
@@ -604,6 +613,14 @@ function Auction.Press(client, key, id, one)
         return
     end
     id = id or current
+    -- Pages redraw on the frame after a change. A click before that saw an old price or amount
+    -- for this item; the page's own refresh after the click shows the new one for the next press.
+    -- Prices that came in for other items do not hold it up.
+    if outdated and (unseen or quotes[id] ~= drawn[id]) then
+        D.Count("Auction", "OutdatedClicks")
+        D.Event("debug", "Auction", "DisplayOutdated")
+        return
+    end
     if Blocked(id) then D.Event("debug", "Auction", "UncertainRetryBlocked") return end
     if not wants[id] then D.Event("debug", "Auction", "ItemNotListed") return end
     if not HasQuote(id) then D.Event("debug", "Auction", "NoCurrentQuote") return end
@@ -622,6 +639,7 @@ function Auction.Press(client, key, id, one)
     if quote.auction then
         if not C_AuctionHouse.IsThrottledMessageSystemReady() then
             D.Event("debug", "Auction", "BidThrottled")
+            throttled = true
             message = "Auction house busy. Press Buy again when ready."
             return
         end
@@ -778,6 +796,8 @@ end
 local listeners = {}
 
 -- fn(event) runs after the auction house, mailbox or bags changed and this is up to date.
+-- Results that change nothing here are not passed on, and later results in the same frame are
+-- left out until a page has drawn. A listener should draw on its next frame, which sees them all.
 function OlsenForever.OnTrade(fn)
     tinsert(listeners, fn)
 end
@@ -797,7 +817,7 @@ local handlers = {
     COMMODITY_PURCHASE_FAILED = ns.OnAuctionFailed,
     AUCTION_HOUSE_PURCHASE_COMPLETED = ns.OnSingleBought,
     AUCTION_HOUSE_SHOW_ERROR = ns.OnAuctionError,
-    AUCTION_HOUSE_THROTTLED_SYSTEM_READY = function() end, -- the listeners go on with the next price
+    AUCTION_HOUSE_THROTTLED_SYSTEM_READY = function() throttled = false end, -- the listeners go on with the next price
     MAIL_SHOW = function()
         for _, order in pairs(uncertain) do order.mailVisited = true end
         ns.SetMailOpen(true)
@@ -806,6 +826,23 @@ local handlers = {
     MAIL_CLOSED = function() ns.SetMailOpen(false) end,
     BAG_UPDATE_DELAYED = function() ns.MailToBags() end,
 }
+
+-- Results also answer the game's and other addons' searches, and come in bursts. Checked before
+-- the handler runs: true when it cannot change anything here, so the listeners are not told.
+-- Each mirrors its handler's first test. Every other event reaches the listeners after its handler.
+local function Ours(id) return lookup ~= nil and lookup.item == id end
+local function Browsing() return lookup ~= nil and gear[lookup.item] ~= nil and not versions[lookup.item] end
+local results = {
+    COMMODITY_SEARCH_RESULTS_UPDATED = function(id) return not Ours(id) end,
+    COMMODITY_SEARCH_RESULTS_ADDED = function(id) return not Ours(id) end,
+    ITEM_SEARCH_RESULTS_UPDATED = function(itemKey) return not Ours(KeyOf(itemKey)) end,
+    AUCTION_HOUSE_BROWSE_RESULTS_UPDATED = function() return not Browsing() end,
+    AUCTION_HOUSE_BROWSE_RESULTS_ADDED = function() return not Browsing() end,
+    ITEM_KEY_ITEM_INFO_RECEIVED = function() return not (Browsing() and lookup.answered) end,
+    AUCTION_HOUSE_THROTTLED_SYSTEM_READY = function() return not throttled end,
+}
+
+local toldAt -- GetTime() when the listeners were last told; the game keeps it for a whole frame
 
 local events = CreateFrame("Frame")
 events:RegisterEvent("PLAYER_LOGIN")
@@ -819,9 +856,26 @@ events:SetScript("OnEvent", function(self, event, ...)
     -- Only registered names are recorded. Event arguments can contain private values.
     -- The handler is the single authority on which request a response resolves.
     -- Time its local work separately from the request wait and listener refreshes.
+    D.Count("Auction", "EventsReceived")
     local dispatch = D.Begin("Auction", event, nil, "response")
+    local quiet = results[event] ~= nil and results[event](...)
     local request = handlers[event](...)
     D.Finish(dispatch, "Done", request)
+    if quiet then
+        D.Count("Auction", "NotificationsSkipped")
+        D.Event("trace", "Auction", "NotificationSkipped", dispatch)
+        return
+    end
+    -- A result in the same frame as the last notice, with no page drawn since, is already
+    -- covered: the pages draw on the next frame and see it then.
+    if results[event] and outdated and toldAt == GetTime() then
+        D.Count("Auction", "NotificationsMerged")
+        D.Event("trace", "Auction", "NotificationMerged", dispatch)
+        return
+    end
+    outdated, toldAt = true, GetTime()
+    if not results[event] then unseen = true end
+    D.Count("Auction", "Notifications")
     local notify = D.Begin("Auction", "Notify", dispatch)
     for _, fn in ipairs(listeners) do fn(event) end
     D.Finish(notify, "Done")
