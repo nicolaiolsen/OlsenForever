@@ -87,10 +87,24 @@ local function Current()
     return current
 end
 
+-- The game profiler reader is optional. If its file failed to load, carry on without it.
+local function WoW(name, ...)
+    local W = ns.WoWProfiler
+    if W and W[name] then return pcall(W[name], ...) end
+    return false
+end
+
 local function Stop(status)
     local finished = run
     run = nil
-    return Store.SaveRun(finished, Now() - finished.start, status)
+    local elapsed = Now() - finished.start
+    -- The game's profiler is read last. A fault there leaves only its figures out.
+    if finished.wow then
+        local ok, rows, samples = WoW("Finish", finished.wow)
+        if ok then finished.wowRows, finished.wowSamples = rows, samples
+        else finished.wowState = "failed" end
+    end
+    return Store.SaveRun(finished, elapsed, status)
 end
 
 -- A recorder fault must never prevent an auction action or swallow an addon error.
@@ -99,6 +113,7 @@ local function Safe(fn, ...)
     local ok, result = pcall(fn, ...)
     if ok then return result end
     active, tracing, current, threshold = false, false, nil, 0
+    WoW("Cancel")
     if run then pcall(Stop, "Failed") end
     if not D.failed then
         D.failed = true
@@ -229,6 +244,14 @@ end
 function D.Profiling() return run ~= nil end
 local function Start()
     run = { start = Now(), counters = {}, metrics = {}, filter = filter, level = D.level, tracing = tracing }
+    local ok, wow, reason = WoW("Start")
+    if ok and wow then
+        run.wow, run.wowState = wow, "on"
+    else
+        run.wowState = ok and reason or "failed"
+        pcall(print, "Olsen Forever: The game's addon profiler is " .. (ok and reason or "unreadable")
+            .. ", so this run records only Olsen Forever's own figures.")
+    end
     return true
 end
 function D.Start()
@@ -244,6 +267,7 @@ function D.Stop()
     return id
 end
 local function Clear()
+    WoW("Cancel")
     run, current, generation = nil, nil, generation + 1
     Store.Clear()
     return true

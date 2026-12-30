@@ -88,6 +88,21 @@ function Store.SaveRun(run, elapsed, status)
             rows[#rows + 1] = Line("C", session.id, id, module, name, count)
         end
     end
+    -- The game's profiler. V: state (on, off, unavailable, failed) and seconds sampled.
+    -- W: kind (own, total, other), addon, samples, mean and max recent average ms per
+    -- frame, peak ms at start and stop, then frames over 1, 5, 10, 50, 100, 500 and
+    -- 1000 ms during the run. Missing figures are empty.
+    if run.wowState then
+        rows[#rows + 1] = Line("V", session.id, id, run.wowState, run.wowSamples or 0)
+    end
+    local function Opt(n) return n and Ms(n) or "" end
+    local function Count(n) return n and ("%.0f"):format(n) or "" end
+    for _, w in ipairs(run.wowRows or {}) do
+        local c = w.counts
+        rows[#rows + 1] = Line("W", session.id, id, w.kind, w.name, w.samples, Opt(w.mean), Opt(w.max),
+            Opt(w.peakStart), Opt(w.peakStop), Count(c[1]), Count(c[2]), Count(c[3]), Count(c[4]),
+            Count(c[5]), Count(c[6]), Count(c[7]))
+    end
     local runs = session.runs
     runs[#runs + 1] = rows
     if #runs > MAX_RUNS then table.remove(runs, 1) end

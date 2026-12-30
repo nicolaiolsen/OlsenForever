@@ -3,7 +3,7 @@
 ## Notes: The settings window and minimap icon for the Olsen Forever addons. /of or the minimap icon to open.
 ## Author: Olsen Forever
 ## Category: Olsen Forever
-## Version: 1.13.1
+## Version: 1.14.0
 ## IconTexture: Interface\Icons\INV_Misc_Gear_01
 ## SavedVariables: OlsenForeverDB, OlsenForeverDiagnosticsDB
 ## SavedVariablesPerCharacter: OlsenForeverCharDB
@@ -11,6 +11,7 @@
 
 Diagnostics\Storage.lua
 Diagnostics\Core.lua
+Diagnostics\WoWProfiler.lua
 Libs\LibStub\LibStub.lua
 Libs\CallbackHandler-1.0\CallbackHandler-1.0.lua
 Libs\LibDataBroker-1.1\LibDataBroker-1.1.lua

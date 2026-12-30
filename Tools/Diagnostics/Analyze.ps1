@@ -38,6 +38,8 @@ $metrics = [Collections.Generic.List[object]]::new()
 $counters = [Collections.Generic.List[object]]::new()
 $boots = @{}
 $loads = [Collections.Generic.List[object]]::new()
+$wowState = @{}
+$wow = [Collections.Generic.List[object]]::new()
 $invalid = 0
 function Get-Ms($text) { if ($text) { [double]$text } }
 function Test-WaitName($name) {
@@ -105,6 +107,18 @@ foreach ($record in $records) {
                 if ($f.Length -ne 6) { $invalid++; break }
                 $loads.Add([pscustomobject]@{
                     Session = $id; Module = $f[3]; Files = Get-Ms $f[4]; Startup = Get-Ms $f[5]
+                })
+            }
+            V {
+                if ($f.Length -ne 6) { $invalid++; break }
+                $wowState["$id/$($f[3])"] = [pscustomobject]@{ State = $f[4]; Samples = [long]$f[5] }
+            }
+            W {
+                if ($f.Length -ne 18 -or $f[4] -notin 'own','total','other') { $invalid++; break }
+                $wow.Add([pscustomobject]@{
+                    Session = $id; Run = [long]$f[3]; Kind = $f[4]; Name = $f[5]; Samples = [long]$f[6]
+                    Mean = Get-Ms $f[7]; Max = Get-Ms $f[8]; PeakStart = Get-Ms $f[9]; PeakStop = Get-Ms $f[10]
+                    Raw = $f[11..17]
                 })
             }
             default { $invalid++ }
@@ -237,6 +251,28 @@ if ($r) {
     'Counters'
     foreach ($c in $counters | Where-Object { $_.Session -eq $Session -and $_.Run -eq $Run } | Sort-Object Calls -Descending) {
         '{0,8}  {1}' -f $c.Calls,$c.Name
+    }
+    # The game's own addon profiler, read during the run. CPU is the recent average
+    # per frame, sampled once a second. Frames over N ms count only this run.
+    $state = $wowState["$Session/$Run"]
+    if ($state -and $state.State -ne 'on') { "WoW profiler $($state.State) during this run." }
+    $wrows = @($wow | Where-Object { $_.Session -eq $Session -and $_.Run -eq $Run })
+    if ($wrows.Count) {
+        "WoW profiler  $($state.Samples) samples, one a second. CPU per frame in ms. Frames over 5/10/50/100 ms in this run."
+        '   CPU mean    CPU max  >5ms >10ms >50ms >100ms  Peak (since login)  Addon'
+        function Format-Count($text) { if ($text) { $text } else { '-' } }
+        foreach ($kind in 'own','total','other') {
+            $group = @($wrows | Where-Object Kind -eq $kind)
+            if (!$group.Count) { continue }
+            if ($kind -eq 'other') { 'Busiest other addons (mean counts seconds they were not sampled as zero)' }
+            foreach ($w in $group | Sort-Object Mean -Descending) {
+                $peak = if ($null -eq $w.PeakStop) { '-' }
+                    elseif ($null -ne $w.PeakStart -and $w.PeakStop -gt $w.PeakStart) { 'rose to {0:F2}' -f $w.PeakStop }
+                    else { 'unchanged {0:F2}' -f $w.PeakStop }
+                '{0,11} {1,10} {2,5} {3,5} {4,5} {5,6}  {6,-18}  {7}' -f (Format-Ms $w.Mean 3),(Format-Ms $w.Max 3),
+                    (Format-Count $w.Raw[1]),(Format-Count $w.Raw[2]),(Format-Count $w.Raw[3]),(Format-Count $w.Raw[4]),$peak,$w.Name
+            }
+        }
     }
 } elseif ($PSBoundParameters.ContainsKey('Run')) {
     throw "Run $Run is unavailable in session $Session."

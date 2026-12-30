@@ -3,7 +3,7 @@
 ## Notes: Levels Blacksmithing and Engineering to 225, and Tailoring and Enchanting from 150 to 225, step by step: one button buys the materials, one crafts, and one learns the recipes. /fpg to open.
 ## Author: Olsen Forever
 ## Category: Olsen Forever
-## Version: 1.13.1
+## Version: 1.14.0
 ## DefaultState: disabled
 ## IconTexture: Interface\Icons\Trade_BlackSmithing
 ## Dependencies: OlsenForever
