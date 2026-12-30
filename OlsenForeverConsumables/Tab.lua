@@ -16,8 +16,18 @@ local REFRESH = { coming = "RefreshComing", endgame = "RefreshEndgame", other = 
 local EMPTY = { coming = "You have the last versions of everything", endgame = "No endgame items for your class",
     other = "Nothing else at your level" }
 
-local client = { name = "the Consumables page", buyText = "Buy all: %d %s, %s" }
+local client = { visibleOrder = true, name = "the Consumables page", buyText = "Buy all: %d %s, %s" }
 local page, left, right
+local now, side, all, expires
+-- Only these notifications can reuse ownership, rank choices and layout.
+-- Everything else (including purchases, settings and bags) rebuilds the plan.
+local PRICES_ONLY = {
+    Timer = true, COMMODITY_SEARCH_RESULTS_UPDATED = true, COMMODITY_SEARCH_RESULTS_ADDED = true,
+    ITEM_SEARCH_RESULTS_UPDATED = true, AUCTION_HOUSE_THROTTLED_SYSTEM_READY = true,
+    AUCTION_HOUSE_BROWSE_RESULTS_UPDATED = true, AUCTION_HOUSE_BROWSE_RESULTS_ADDED = true,
+    ITEM_KEY_ITEM_INFO_RECEIVED = true, COMMODITY_PRICE_UPDATED = true,
+    COMMODITY_PRICE_UNAVAILABLE = true, COMMODITY_PURCHASE_FAILED = true, AUCTION_HOUSE_SHOW_ERROR = true,
+}
 local view = "coming"
 local choices = {} -- the buttons at the top
 local open = {} -- the later brackets that are unfolded, by their first digit
@@ -241,6 +251,14 @@ end
 
 local Column = {}
 
+function Column:RefreshPrices()
+    for i = 1, self.used do
+        local row = self.rows[i]
+        FillBuy(row, row.entry)
+        FillOne(row, row.entry)
+    end
+end
+
 function Column:Fill(groups, empty)
     local width, y = self:GetWidth(), 0
     local rows, sums = 0, 0 -- used so far
@@ -282,6 +300,7 @@ function Column:Fill(groups, empty)
     for i = rows + 1, #self.rows do self.rows[i]:Hide() end
     for i = sums + 1, #self.sums do self.sums[i]:Hide() end
     self.empty:SetText(#groups == 0 and empty or "")
+    self.used = rows
     self.content = y
     self.sheet:SetHeight(math.max(y, 1))
     self:Scroll(self.offset)
@@ -352,12 +371,37 @@ function ns.BuildPage(frame)
     page.note:SetPoint("RIGHT", page, "BOTTOMRIGHT", -PAD, 28) -- the middle of the buttons
     page.note:SetJustifyH("LEFT")
 
+    local changes = CreateFrame("Frame")
+    for _, event in ipairs({ "PLAYER_EQUIPMENT_CHANGED", "PLAYER_XP_UPDATE", "PLAYER_LEVEL_UP", "SPELLS_CHANGED" }) do
+        changes:RegisterEvent(event)
+    end
+    changes:RegisterEvent("GET_ITEM_INFO_RECEIVED")
+    changes:SetScript("OnEvent", function(_, event, item, success)
+        if event == "GET_ITEM_INFO_RECEIVED" then
+            -- A burst of item data can replace fallback stack sizes and icons.
+            -- Replan once on the next refresh, never once per loaded item.
+            if success and ns.NAMES[item] then expires = nil end
+        else
+            ns.Refresh(event)
+        end
+    end)
+    local api = Auctionator and Auctionator.API and Auctionator.API.v1
+    if api and api.RegisterForDBUpdate then
+        api.RegisterForDBUpdate("Olsen Forever", function()
+            if expires then
+                D.Count("Consumables", "ScanInvalidations")
+                expires = nil
+            end
+        end)
+    end
+
     page:HookScript("OnShow", function()
         Auction.Claim(client)
         ns.Refresh("PageShown")
     end)
     page:HookScript("OnHide", function()
         editing = false
+        now, side, all, expires = nil, nil, nil, nil
         Auction.Release(client)
     end)
     page:HookScript("OnUpdate", function(self, elapsed)
@@ -373,19 +417,31 @@ function ns.Refresh(trigger)
     local refresh = D.Begin("Consumables", REFRESH[view])
     D.Event("debug", "Consumables", trigger or "Settings", refresh)
     D.Count("Consumables", trigger or "Settings")
-    local plan = D.Begin("Consumables", "Plan")
-    local now, side, all = ns.Lists(view, open)
-    D.Finish(plan, "ok")
+    local reuse = PRICES_ONLY[trigger] and expires and GetTime() < expires
+    if reuse then
+        D.Count("Consumables", "PlanReuses")
+    else
+        local plan = D.Begin("Consumables", "Plan")
+        now, side, all = ns.Lists(view, open)
+        -- Bound staleness when item data or scan prices change silently.
+        expires = GetTime() + 10
+        D.Finish(plan, "ok")
+    end
     local auction = D.Begin("Consumables", "AuctionUpdate")
     Auction.Update(client, KEY, all, true)
     D.Finish(auction, "ok")
     local render = D.Begin("Consumables", "Render")
-    page.title:SetText(now.title)
-    left:Fill({ { items = now.items } })
-    right:Fill(side, EMPTY[view])
-    for _, button in ipairs(choices) do UI.SetLit(button, button.isOn()) end
-    page.edit.label:SetText(editing and "Lock amounts" or "Change amounts")
-    UI.SetLit(page.edit, editing)
+    if reuse then
+        left:RefreshPrices()
+        right:RefreshPrices()
+    else
+        page.title:SetText(now.title)
+        left:Fill({ { items = now.items } })
+        right:Fill(side, EMPTY[view])
+        for _, button in ipairs(choices) do UI.SetLit(button, button.isOn()) end
+        page.edit.label:SetText(editing and "Lock amounts" or "Change amounts")
+        UI.SetLit(page.edit, editing)
+    end
 
     local label, usable, remark, canSkip = Auction.State(client, KEY)
     page.buy.label:SetText(label or "You have everything you need now")
@@ -393,7 +449,7 @@ function ns.Refresh(trigger)
     page.buy.label:SetAlpha(usable and 1 or 0.5)
     page.skip:SetShown(canSkip == true)
 
-    local missing, cost = Auction.Left(KEY, all)
+    local missing, cost = Auction.Left(KEY, all, true)
     local lines = {}
     if remark then tinsert(lines, remark) end
     if missing > 0 then

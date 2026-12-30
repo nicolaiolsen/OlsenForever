@@ -271,9 +271,19 @@ function Auction.Update(client, key, list, all)
     end
 
     if client.manual then return end -- Gear advances its own finite queue, only after Search.
+    -- Consumables can change views mid-search. Stop waiting for a hidden
+    -- row without cancelling any purchase or bypassing the game's throttle.
+    if client.visibleOrder and lookup and not wants[lookup.item] then DropLookup("Hidden") end
     if lookup and GetTime() - lookup.at <= PATIENCE then return end
     if lookup then EndLookup("Timeout") end
     if current and LookUp(current) or not all then return end
+    if client.visibleOrder then
+        -- Now first, including its Buy 1 buttons, then the displayed side.
+        for _, entry in ipairs(list) do
+            if entry.item ~= current and wants[entry.item] and LookUp(entry.item) then return end
+        end
+        return
+    end
     for _, entry in ipairs(list) do
         if entry.short > 0 and wants[entry.item] and LookUp(entry.item) then return end
     end
@@ -283,14 +293,14 @@ function Auction.Update(client, key, list, all)
 end
 
 -- `each` is the price of the cheapest one, nil if there is none.
-local function SetQuote(id, amount, total, each, auction)
+local function SetQuote(id, amount, total, each, auction, itemKey)
     local span
     if lookup and lookup.item == id then
         span = EndLookup(each and "Priced" or "NoOffer")
     end
     local now, old = GetTime(), quotes[id]
-    local quote = { wanted = wants[id], amount = amount, total = total, at = now, auction = auction }
-    if each then quote.one = { amount = 1, total = each, at = now, auction = auction } end
+    local quote = { wanted = wants[id], amount = amount, total = total, at = now, auction = auction, itemKey = itemKey }
+    if each then quote.one = { amount = 1, total = each, at = now, auction = auction, itemKey = itemKey } end
     if old and agreed[id] then -- still agreed if the price is the same
         if agreed[id] == old and old.total == total then
             agreed[id] = quote
@@ -449,29 +459,59 @@ local function IsVersion(id, offer)
     return not name or name == gear[id].name
 end
 
-local function Cheapest(id, itemKey)
-    local best
-    for i = 1, C_AuctionHouse.GetNumItemSearchResults(itemKey) do
+local function Cheapest(id, itemKey, search)
+    -- Non-stackable items can group multiple auctions at the same buyout.
+    -- The auction ID buys one. Keep Gear's version-specific filter unchanged.
+    local best, rejected
+    local rows = C_AuctionHouse.GetNumItemSearchResults(itemKey)
+    for i = 1, rows do
         local offer = C_AuctionHouse.GetItemSearchResultInfo(itemKey, i)
-        local price = offer and offer.buyoutAmount or 0
-        if price > 0 and (not gear[id] or offer.auctionID) and (offer.quantity or 1) == 1
-            and not offer.containsOwnerItem and not gone[offer.auctionID] and IsVersion(id, offer)
-            and (not best or price < best.buyoutAmount) then
-            best = offer
+        local reason
+        if not offer then reason = "MissingRow"
+        elseif not offer.auctionID or offer.auctionID <= 0 then reason = "MissingAuctionID"
+        elseif (offer.buyoutAmount or 0) <= 0 then reason = "NoBuyout"
+        elseif offer.containsOwnerItem or offer.containsAccountItem then reason = "OwnAuction"
+        elseif gone[offer.auctionID] then reason = "ListingGone"
+        elseif (offer.quantity or 1) < 1 then reason = "EmptyListing"
+        elseif gear[id] and (offer.quantity or 1) ~= 1 then reason = "GroupedGear"
+        elseif not IsVersion(id, offer) then reason = "WrongVersion"
+        elseif not best or offer.buyoutAmount < best.buyoutAmount then best = offer end
+        if reason and search then
+            rejected = rejected or {}
+            rejected[reason] = (rejected[reason] or 0) + 1
         end
     end
-    return best
+    if search then
+        -- SearchAttempt carries the item ID on this same span. A click only
+        -- validates the displayed auction and should not repeat these counts.
+        if rejected then
+            for reason, count in pairs(rejected) do D.Event("debug", "Auction", reason, search.span, count) end
+        end
+        if rows == 0 then D.Event("debug", "Auction", "EmptySearch", search.span, itemKey.itemID) end
+        if best and (best.quantity or 1) > 1 then
+            D.Event("debug", "Auction", "GroupedOffer", search.span, best.quantity)
+        end
+    end
+    return best, rejected and rejected.ListingGone == rows
 end
 
 -- The same for what does not stack: the cheapest auction.
 function ns.OnSingleResults(itemKey)
     local id = KeyOf(itemKey)
-    if not lookup or lookup.item ~= id then D.Event("trace", "Auction", "UnmatchedItemResults") end
-    if gear[id] and (not lookup or lookup.item ~= id) then return end
+    if not lookup or lookup.item ~= id then
+        D.Event("trace", "Auction", "UnmatchedItemResults")
+        return
+    end
     if not isOpen or not wants[id] or not IsSingle(id) or buying and buying.item == id then return end
-    local best = Cheapest(id, itemKey)
+    local best, stale = Cheapest(id, itemKey, lookup)
+    if stale and not gear[id] then
+        -- The server can echo the just-bought auction. Keep the retry delay
+        -- but leave the price unknown so the queue can check again.
+        D.Event("debug", "Auction", "StaleListingResults", lookup.span, itemKey.itemID)
+        return EndLookup("Stale")
+    end
     local price = best and best.buyoutAmount
-    return SetQuote(id, best and 1 or 0, price or 0, price, best and best.auctionID)
+    return SetQuote(id, best and 1 or 0, price or 0, price, best and best.auctionID, itemKey)
 end
 
 -- How many times the last scan's price a quote or offer is.
@@ -481,13 +521,16 @@ local function Times(id, quote)
 end
 
 -- How many items are left to buy, without the skipped ones, and about what they cost.
-function Auction.Left(key, list)
+function Auction.Left(key, list, plannedPrices)
     local count, cost = 0, 0
     for _, entry in ipairs(list) do
         if entry.short > 0 and not entry.vendor and not entry.extra and not Auction.IsSkipped(key, entry.item) then
             local quote = quotes[entry.item]
-            local each = quote and quote.amount > 0 and quote.total / quote.amount or Auction.ScanPrice(entry.item) or 0
-            count, cost = count + 1, cost + each * entry.short
+            local each = quote and quote.amount > 0 and quote.total / quote.amount or nil
+            if not each then
+                if plannedPrices then each = entry.estimatePrice else each = Auction.ScanPrice(entry.item) end
+            end
+            count, cost = count + 1, cost + (each or 0) * entry.short
         end
     end
     return count, math.floor(cost)
@@ -576,17 +619,20 @@ function Auction.Press(client, key, id, one)
         return
     end
     if quote.total > GetMoney() then D.Event("debug", "Auction", "InsufficientMoney") return end
-    if gear[id] then
+    if quote.auction then
         if not C_AuctionHouse.IsThrottledMessageSystemReady() then
             D.Event("debug", "Auction", "BidThrottled")
             message = "Auction house busy. Press Buy again when ready."
             return
         end
-        local offer = versions[id] and Cheapest(id, versions[id])
+        local keyToCheck = quote.itemKey
+        if gear[id] then keyToCheck = versions[id] end
+        local offer = keyToCheck and IsSingle(id) and Cheapest(id, keyToCheck)
         if not offer or offer.auctionID ~= quote.auction or offer.buyoutAmount ~= quote.total then
             D.Event("info", "Auction", "ListingChanged")
             Forget(id)
-            message = "The listing changed. Refresh prices before buying."
+            message = gear[id] and "The listing changed. Refresh prices before buying."
+                or "The listing changed. Check the new price before buying."
             return
         end
     end

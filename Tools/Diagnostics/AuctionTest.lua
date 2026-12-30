@@ -122,4 +122,100 @@ ns.SetAuctionOpen(false)
 notify(nil, "MAIL_SHOW")
 ns.OnSingleBought(989)
 assert(gear == 2 and mail == 5)
+-- Minor Wizard Oil: the player has one in mail. Buy 1 must still offer
+-- a single auction at 3s 91c even when the result groups 80 at that price.
+local oil, oilKey = 20744, { itemID = 20744 }
+ns.itemNames[oil] = "Minor Wizard Oil"
+client.manual, client.onBought = false, nil
+ns.SetAuctionOpen(true)
+local listings = {
+    { auctionID = 1001, quantity = 80, buyoutAmount = 391 },
+    { auctionID = 1002, quantity = 27, buyoutAmount = 392 },
+    { auctionID = 1003, quantity = 17, buyoutAmount = 394 },
+    { auctionID = 1004, quantity = 1, buyoutAmount = 300, containsOwnerItem = true },
+    { auctionID = 1005, quantity = 2, buyoutAmount = 301, containsAccountItem = true },
+    { quantity = 5, buyoutAmount = 302 },
+    { auctionID = 1006, quantity = 0, buyoutAmount = 303 },
+    { auctionID = 1007, quantity = 1 },
+}
+C_AuctionHouse.GetNumItemSearchResults = function(key) assert(key.itemID == oil) return #listings end
+C_AuctionHouse.GetItemSearchResultInfo = function(_, i) return listings[i] end
+C_AuctionHouse.StartCommoditiesPurchase = function() error("oil used commodity purchase") end
+local placed = {}
+C_AuctionHouse.PlaceBid = function(id, price) table.insert(placed, { id, price }) end
+local function oilSearch(short)
+    A.Update(client, "test", { { item = oil, short = short, one = true } }, true)
+    ns.OnSingleResults(oilKey)
+end
+oilSearch(0)
+local usable, price = A.OneState(client, oil)
+assert(usable and price == 391 and events.GroupedOffer)
+assert(events.OwnAuction and events.MissingAuctionID and events.EmptyListing and events.NoBuyout)
+listings[1].auctionID = 1011
+A.Press(client, "test", oil, true)
+assert(events.ListingChanged and #placed == 0 and not A.Busy())
+oilSearch(0)
+listings[1].buyoutAmount = 392
+A.Press(client, "test", oil, true)
+assert(#placed == 0 and not A.Busy())
+listings[1].buyoutAmount = 391
+oilSearch(0)
+A.Press(client, "test", oil, true)
+A.Press(client, "test", oil, true)
+assert(#placed == 1 and placed[1][1] == 1011 and placed[1][2] == 391 and mail == 5)
+ns.OnSingleBought(1011)
+assert(mail == 6)
+oilSearch(3)
+local _, enabled, _, amount, total = A.ItemState(client, oil)
+assert(events.ListingGone and enabled and amount == 1 and total == 392)
+A.Press(client, "test", oil)
+assert(#placed == 2 and placed[2][1] == 1002 and placed[2][2] == 392)
+ns.OnSingleBought(1002)
+assert(mail == 7)
+-- No usable auctions, then a grouped offer above the high-price threshold.
+listings[3].containsAccountItem = true
+oilSearch(0)
+assert(select(5, A.OneState(client, oil)))
+ns.SetAuctionOpen(false)
+Auctionator = { API = { v1 = { GetAuctionPriceByItemID = function() return 200 end } } }
+ns.SetAuctionOpen(true)
+listings[3].containsAccountItem = false
+oilSearch(0)
+A.Press(client, "test", oil, true)
+assert(events.AwaitingSecondClick and #placed == 2 and not A.Busy())
+A.Press(client, "test", oil, true)
+assert(#placed == 3 and placed[3][1] == 1003 and placed[3][2] == 394)
+ns.OnSingleBought(1003)
+assert(mail == 8)
+-- A stale result must not make "None" permanent or trigger another bid.
+local span = {}
+OlsenForever.Diagnostics.Begin = function(_, name) if name == "Search" then return span end end
+local grouped = 0
+OlsenForever.Diagnostics.Event = function(_, _, name, parent, value)
+    if name == "StaleListingResults" then assert(parent == span and value == oil) end
+    if name == "GroupedOffer" then
+        assert(parent == span and value == 79)
+        grouped = grouped + 1
+    end
+    events[name] = true
+end
+listings = { { auctionID = 1003, quantity = 79, buyoutAmount = 394 } }
+oilSearch(0)
+assert(events.StaleListingResults and not select(5, A.OneState(client, oil)))
+local before = requests
+oilSearch(0)
+assert(requests == before and not A.IsLookingUp(oil))
+now = now + 9
+listings[1].auctionID = 1008
+oilSearch(0)
+assert(requests == before + 1 and select(2, A.OneState(client, oil)) == 394 and grouped == 1)
+-- A different search can evict the cached listing. Ignore its unsolicited
+-- update, then refuse the click if revalidation cannot find the auction.
+listings = {}
+ns.OnSingleResults(oilKey)
+assert(select(2, A.OneState(client, oil)) == 394)
+A.Press(client, "test", oil, true)
+assert(#placed == 3 and not A.Busy() and grouped == 1)
+oilSearch(0)
+assert(events.EmptySearch and select(5, A.OneState(client, oil)))
 return "Auction checks passed"

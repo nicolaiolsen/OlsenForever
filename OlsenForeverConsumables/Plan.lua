@@ -158,9 +158,14 @@ end
 
 ---------------------------------------------------------------- The lists
 
--- The scan's price of an item, nil if it was never seen for sale.
-local function Price(item)
-    return OlsenForever.Auction.ScanPrice(item)
+-- One snapshot per plan or rank menu. Cache misses too, since an unseen
+-- rank can be checked repeatedly while working out when other ranks end.
+local function Prices()
+    local cache = {}
+    return function(item)
+        if cache[item] == nil then cache[item] = OlsenForever.Auction.ScanPrice(item) or false end
+        return cache[item] or nil
+    end
 end
 
 -- Which rank of a chain you picked, or nil for the best one. Both kinds of weapon stones share
@@ -178,10 +183,10 @@ function ns.Pick(name, item)
 end
 
 -- Whether the best rank can be this one: basic, and seen for sale (if any rank ever was).
-local function Suggests(chain)
+local function Suggests(chain, price)
     local scanned = false
-    for _, entry in ipairs(chain) do scanned = scanned or Price(entry[1]) ~= nil end
-    return function(entry) return not entry[4] and (not scanned or Price(entry[1]) ~= nil) end
+    for _, entry in ipairs(chain) do scanned = scanned or price(entry[1]) ~= nil end
+    return function(entry) return not entry[4] and (not scanned or price(entry[1]) ~= nil) end
 end
 
 -- What a chain has to offer at a level: current (the row in use: your pick, or the best basic
@@ -189,14 +194,14 @@ end
 -- untilLevel is when the next rank takes over. Coming rows with a tag are not going to be used
 -- by themselves: endgame ranks, those never for sale, and those above the one you picked.
 -- `stone` is the stone chain to use for "stone", and weapons how many weapons the rows are for.
-local function Look(name, level, stone, weapons)
+local function Look(name, level, price, coming, stone, weapons)
     local chain, use, choice = stone and ns.CHAINS[stone] or Chain(name), Listed(name) or {}, Choices()[name]
     local onList, from, to = choice, 1, MAX_LEVEL
     if choice == nil then
         onList, from = use[1] ~= nil and not Covered(name), use.from or 1
         if level > (use.to or MAX_LEVEL) then onList = false else to = use.to or MAX_LEVEL end
     end
-    local suggested, pick = Suggests(chain), PickIndex(name, chain)
+    local suggested, pick = Suggests(chain, price), PickIndex(name, chain)
     local last = pick or #chain -- ranks after it are not used
     local index, fallback
     for i = 1, last do
@@ -228,7 +233,8 @@ local function Look(name, level, stone, weapons)
         look.current = Row(index)
         if onList and (index == pick and level or chain[index][2]) >= from then look.best = look.current end
     end
-    for i, entry in ipairs(onList and chain or {}) do
+    if not coming or not onList then return look end
+    for i, entry in ipairs(chain) do
         local needs = entry[2]
         if needs > level and needs >= from and needs <= to and IsStep(i) then
             local row = Row(i)
@@ -263,17 +269,18 @@ end
 
 -- Weapon stones get a look per kind of stone your weapons take, attack oils count each weapon.
 -- Spell oils stay at one, for the main hand.
-local function LookAtAll(level)
+local function LookAtAll(level, price, coming)
     D.Count("Consumables", "SelectionPasses")
+    price = price or Prices()
     local looks, weapons = {}, math.max(#Weapons(), 1)
     for _, name in ipairs(Names()) do
         local chain = ns.CHAINS[name]
         if name == "stone" then
-            for _, stone in ipairs(StoneChains()) do tinsert(looks, Look(name, level, stone[1], stone[2])) end
+            for _, stone in ipairs(StoneChains()) do tinsert(looks, Look(name, level, price, coming, stone[1], stone[2])) end
         elseif chain and chain.kind == "oil" and chain.side == "attack" then
-            tinsert(looks, Look(name, level, nil, weapons))
+            tinsert(looks, Look(name, level, price, coming, nil, weapons))
         else
-            tinsert(looks, Look(name, level))
+            tinsert(looks, Look(name, level, price, coming))
         end
     end
     return looks
@@ -315,11 +322,11 @@ end
 -- All ranks of a type: { item, level, endgame, price, current, picked }. `current` is the one in
 -- use at your level.
 function ns.Ranks(name)
-    local chain = Chain(name)
+    local chain, price = Chain(name), Prices()
     local ranks = { label = chain.label }
-    local current, pick = Look(name, UnitLevel("player")).current, PickIndex(name, chain)
+    local current, pick = Look(name, UnitLevel("player"), price).current, PickIndex(name, chain)
     for i, entry in ipairs(chain) do
-        tinsert(ranks, { item = entry[1], level = entry[2], endgame = entry[4] == true, price = Price(entry[1]),
+        tinsert(ranks, { item = entry[1], level = entry[2], endgame = entry[4] == true, price = price(entry[1]),
             current = current ~= nil and current.item == entry[1], picked = i == pick })
     end
     return ranks
@@ -327,11 +334,11 @@ end
 
 -- Your list: what to have now, what the next levels bring, and the levels after those as sums
 -- per bracket ({ bracket, first, last, rows }).
-function ns.Groups(level)
-    local now, soon, later = { title = "NOW", items = {} }, { items = {} }, { items = {}, sums = {} }
+function ns.Groups(level, looks, nowOnly)
+    local now = { title = "NOW", items = {} }
     -- Two chains can share an item, such as Elemental Sharpening Stone for a sword and a mace:
     -- it is shown once, for the weapons of both.
-    local seen, coming = {}, {}
+    local seen = {}
     local function Take(list, row)
         local shown = seen[row.item]
         if shown then
@@ -340,20 +347,38 @@ function ns.Groups(level)
             end
             return
         end
+        -- Combine weapon counts on a private row so regrouping the same
+        -- selections cannot add a second weapon twice.
+        if row.weapons then
+            local copy = {}
+            for key, value in pairs(row) do copy[key] = value end
+            row = copy
+        end
         seen[row.item] = row
         tinsert(list, row)
     end
-    local looks = LookAtAll(level)
+    looks = looks or LookAtAll(level, nil, not nowOnly)
     for _, look in ipairs(looks) do
         if look.best then Take(now.items, look.best) end
     end
-    for needs = level + 1, MAX_LEVEL do
-        for _, look in ipairs(looks) do
-            for _, row in ipairs(look.coming) do
-                if row.level == needs then Take(coming, row) end
-            end
+    if nowOnly or level >= MAX_LEVEL then return { now } end
+
+    -- Keep chains in focus order within each level, without scanning every
+    -- chain again for every remaining level.
+    local byLevel, coming = {}, {}
+    for _, look in ipairs(looks) do
+        for _, row in ipairs(look.coming) do
+            local rows = byLevel[row.level]
+            if not rows then rows = {} byLevel[row.level] = rows end
+            tinsert(rows, row)
         end
     end
+    for needs = level + 1, MAX_LEVEL do
+        if byLevel[needs] then
+            for _, row in ipairs(byLevel[needs]) do Take(coming, row) end
+        end
+    end
+    local soon, later = { items = {} }, { items = {}, sums = {} }
     local count, byBracket = 0, {}
     for _, row in ipairs(coming) do
         if row.level <= level + AHEAD then
@@ -372,16 +397,16 @@ function ns.Groups(level)
     soon.title = ("NEXT %d LEVELS (%d)"):format(AHEAD, #soon.items)
     later.title = ("LATER LEVELS (%d)"):format(count)
     local groups = { now }
-    if level < MAX_LEVEL then tinsert(groups, soon) end
+    tinsert(groups, soon)
     if count > 0 then tinsert(groups, later) end
     return groups
 end
 
 -- The endgame items your class can use, those that suit your focus first. The ones above your
 -- level have it in front. What you picked for your list is left out.
-function ns.Endgame(level)
+function ns.Endgame(level, looks)
     local groups, titles, side, shown = {}, {}, ns.Focus().side, {}
-    local looks = LookAtAll(level)
+    looks = looks or LookAtAll(level)
     for pass = 1, 2 do
         for _, look in ipairs(looks) do
             local fits = look.suits or not look.chain.side or look.chain.side == side
@@ -398,16 +423,18 @@ function ns.Endgame(level)
 end
 
 -- The best version of everything that is not on your list, by kind.
-function ns.Other(level)
+function ns.Other(level, looks, now)
     local groups, titles = {}, {}
-    for _, look in ipairs(LookAtAll(level)) do
+    looks = looks or LookAtAll(level)
+    now = now or ns.Groups(level, looks, true)[1]
+    for _, look in ipairs(looks) do
         if look.current and not look.best then
             Add(groups, titles, TITLES[look.chain.kind], look.current)
         end
     end
     -- An item two chains share is shown once.
     local shown = {}
-    for _, group in ipairs(ns.Groups(level)[1].items) do shown[group.item] = true end
+    for _, row in ipairs(now.items) do shown[row.item] = true end
     for g = #groups, 1, -1 do
         local items = groups[g].items
         local kept = {}
@@ -437,11 +464,11 @@ end
 
 -- What the missing items of a later bracket cost by the last scan, without the tagged ones and
 -- those never seen.
-local function SumUp(sum, level)
+local function SumUp(sum, level, price)
     sum.cost = 0
     for _, row in ipairs(sum.rows) do
         Count(row, level, true)
-        if not row.tag then sum.cost = sum.cost + row.short * (Price(row.item) or 0) end
+        if not row.tag then sum.cost = sum.cost + row.short * (price(row.item) or 0) end
     end
 end
 
@@ -449,25 +476,24 @@ end
 -- them. `view` is "coming", "endgame" or "other". `open` has the later brackets that are
 -- unfolded; only their items need a price.
 function ns.Lists(view, open)
-    local level = UnitLevel("player")
-    local mine, all = ns.Groups(level), {}
-    local now, side = tremove(mine, 1), mine
-    for _, row in ipairs(now.items) do Count(row, level) tinsert(all, row) end
-    for _, group in ipairs(mine) do
-        if view ~= "coming" and #group.items > 0 then
-            D.Count("Consumables", "HiddenComingRows", #group.items)
-        end
+    local level, price = UnitLevel("player"), Prices()
+    local coming = view == "coming"
+    local looks = LookAtAll(level, price, coming)
+    local side, all = ns.Groups(level, looks, not coming), {}
+    local now = tremove(side, 1)
+    if view == "endgame" then side = ns.Endgame(level, looks)
+    elseif view == "other" then side = ns.Other(level, looks, now) end
+    for _, row in ipairs(now.items) do
+        Count(row, level)
+        if row.short > 0 then row.estimatePrice = price(row.item) end
+        tinsert(all, row)
+    end
+    for _, group in ipairs(side) do
         for _, row in ipairs(group.items) do Count(row, level, true) tinsert(all, row) end
         for _, sum in ipairs(group.sums or {}) do
-            SumUp(sum, level)
-            sum.open = view == "coming" and open ~= nil and open[sum.bracket] == true
+            SumUp(sum, level, price)
+            sum.open = open ~= nil and open[sum.bracket] == true
             for _, row in ipairs(sum.open and sum.rows or {}) do tinsert(all, row) end
-        end
-    end
-    if view == "endgame" or view == "other" then
-        side = view == "endgame" and ns.Endgame(level) or ns.Other(level)
-        for _, group in ipairs(side) do
-            for _, row in ipairs(group.items) do Count(row, level, true) tinsert(all, row) end
         end
     end
     return now, side, all

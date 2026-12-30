@@ -18,11 +18,11 @@ A page in the auction house, under the **Olsen Forever** tab, with the consumabl
 - Long lists scroll with the mouse wheel.
 - Each row shows the full name, how many you have of how many, and two buttons. The left one buys everything missing in one click, with the price of all of it, and is gone when you have enough. Items in your bags and in the mail both count; the number is yellow while some wait in the mail. A skipped item is grey.
 - **Buy all** buys the next missing item under Now, from the top. Everything on the right side is bought only with the buttons on its row. The game wants a click for each purchase, so keep pressing. **Skip** makes it leave an item out until you open the auction house again.
-- Prices are looked up one after another when the page opens, from the top.
+- Live prices are requested one at a time. The next **Buy all** item has priority, then the remaining **Now** rows, then the selected view. Switching views drops the wait for a hidden row. A request already sent may still return. Folded brackets use historical prices for estimates and enter the live queue only when expanded.
 - **Buy 1** on a row buys a single extra one, also when you have enough, and shows the price of one.
 - **Change amounts** shows a - and + on each row, and **Lock amounts** hides them again. They set your own amount, up to a full stack. At 0 the item is off. In Endgame they change how many one click buys, starting at 1.
 - If a price is 1.5 times your last Auctionator scan or more, it is yellow and the button wants a second click.
-- Wizard oils do not stack, so they are bought one per click.
+- Wizard oils do not stack. When several auctions share a price, **Buy 1** still buys one oil at the displayed buyout, even if you have enough in the mail. If the listing or price changes before your click, check the new price and click again. If a search only returns already purchased auctions, the addon checks the price again after the usual delay. It never repeats a purchase automatically.
 - Weapon stones follow the weapons you hold: sharpening stones for blades and axes, weightstones for the rest. With two weapons of the same kind you get twice the amount. A blade and a mace get one row of each. Elemental Sharpening Stone suits both kinds, so if you pick it, it stays one row for both weapons. Shields and held-in-off-hand items do not count.
 - Shadow Oil and Frost Oil count each weapon you hold too. Wizard and mana oils are for the main hand only.
 - A priest who knows Divine Spirit gets no Spirit elixirs, as they do not stack.
@@ -35,7 +35,9 @@ Lists: all nine classes. Amounts and settings are kept per character. Needs Auct
 
 The [shared diagnostics](../README.md) time visible refreshes by view and split them into planning, auction updates and rendering. Debug events identify the trigger, such as a timer, view selection or auction event. A Buy click covers the button press and immediate refresh. Check the linked Auction events for the actual purchase outcome.
 
-The profiler counts refresh triggers, selection passes, item count calls and hidden Coming up rows added to the pricing list while viewing Endgame or Other. A hidden row can share an item with a visible row or have a cached price. Auction counts attempts separately from API calls that returned. Neither proves the server accepted a request.
+Each plan selects recommendations once and reads a historical price at most once per item, including missing prices. Incoming prices and half-second timer updates can refresh buttons and totals without rebuilding the list. Purchases, bags, mail, equipment, level, experience, spells, settings and view changes trigger a fresh plan. An Auctionator scan invalidates the plan for the next refresh. The page also rebuilds after ten seconds to pick up silent changes.
+
+Compare `SelectionPasses` with `PlanReuses` to see how often a refresh needs new recommendations. `ScanInvalidations` counts plans invalidated by Auctionator database updates. `ItemCountCalls` counts inventory reads. The shared Auction counters cover historical prices, live attempts and API calls that returned. Only the server response confirms a purchase. At Debug or Trace, Auction reports the size of a selected group (`GroupedOffer`), empty searches and counts of rejected rows by reason, including `OwnAuction`, `MissingAuctionID`, `ListingGone` and `NoBuyout`. Match these to the item ID on the same `SearchAttempt` span. `StaleListingResults` means every row was already marked gone.
 
 ## Files
 
