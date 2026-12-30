@@ -3,6 +3,7 @@
 -- ranks, and one button goes down the list.
 local _, ns = ...
 local UI, Auction = OlsenForever.UI, OlsenForever.Auction
+local D = OlsenForever.Diagnostics
 
 local PAD, ROW, LINE, HEADER = 16, 42, 26, 26 -- LINE is a later bracket
 local TOP = PAD + 30 -- both sides start below the buttons at the top
@@ -11,6 +12,7 @@ local BUY = 80 -- width of a row's two buy buttons
 local GOOD, LOW, WARN = { 0.4, 0.85, 0.45 }, { 0.95, 0.45, 0.4 }, { 1, 0.8, 0.35 }
 local KEY = "consumables" -- what was skipped is kept under this
 local VIEWS = { { "coming", "Coming up" }, { "endgame", "Endgame" }, { "other", "Other" } }
+local REFRESH = { coming = "RefreshComing", endgame = "RefreshEndgame", other = "RefreshOther" }
 local EMPTY = { coming = "You have the last versions of everything", endgame = "No endgame items for your class",
     other = "Nothing else at your level" }
 
@@ -37,7 +39,7 @@ local function Stepper(row, sign, change)
     caption:SetText(sign)
     button:SetScript("OnClick", function()
         ns.ChangeAmount(row.entry, change)
-        ns.Refresh()
+        ns.Refresh("AmountChanged")
     end)
     return button
 end
@@ -53,7 +55,7 @@ local function OpenRanks(row, name)
     end
     local function Select(item)
         ns.Pick(name, item or nil)
-        ns.Refresh()
+        ns.Refresh("RankChanged")
     end
     MenuUtil.CreateContextMenu(row, function(_, root)
         root:CreateTitle(ranks.label .. " (price each, last scan)")
@@ -70,6 +72,14 @@ local function OpenRanks(row, name)
     end)
 end
 
+-- A click can ask for confirmation or start a purchase. Only Auction knows the result.
+local function Press(action, ...)
+    local span = D.Begin("Consumables", action)
+    Auction.Press(client, KEY, ...)
+    ns.Refresh("BuyClick")
+    D.Finish(span, "handled")
+end
+
 local function CreateRow(parent)
     local row = CreateFrame("Frame", nil, parent)
     row:SetHeight(ROW)
@@ -84,13 +94,11 @@ local function CreateRow(parent)
     row.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
 
     row.one = UI.CreatePriceButton(row, BUY, ROW - 8, function()
-        Auction.Press(client, KEY, row.item, true)
-        ns.Refresh()
+        Press("BuyOne", row.item, true)
     end)
     row.one:SetPoint("RIGHT")
     row.buy = UI.CreatePriceButton(row, BUY, ROW - 8, function()
-        Auction.Press(client, KEY, row.item)
-        ns.Refresh()
+        Press("BuyRow", row.item)
     end)
     row.buy:SetPoint("RIGHT", -BUY - 4, 0)
     row.plus = Stepper(row, "+", 1) -- these two take the place of "Buy 1" while you change amounts
@@ -205,7 +213,7 @@ local function CreateSum(parent)
     UI.HoverWash(line)
     line:SetScript("OnClick", function(self)
         open[self.sum.bracket] = not open[self.sum.bracket]
-        ns.Refresh()
+        ns.Refresh("BracketToggled")
     end)
     line:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
@@ -293,7 +301,7 @@ end
 local function Choice(anchor, x, width, label, isOn, onClick)
     local button = UI.CreateButton(page, width, label, function()
         onClick()
-        ns.Refresh()
+        ns.Refresh("ViewSelected")
     end)
     button:SetPoint("TOPLEFT", page, anchor, x, -PAD + 4)
     button.isOn = isOn
@@ -323,19 +331,18 @@ function ns.BuildPage(frame)
     page.title:SetPoint("TOPLEFT", PAD, -PAD - 2)
     page.edit = UI.CreateButton(page, 120, "", function()
         editing = not editing
-        ns.Refresh()
+        ns.Refresh("EditToggled")
     end)
     page.edit:SetPoint("TOPRIGHT", page, "TOP", -PAD / 2, -PAD + 6)
 
     page.buy = UI.CreateButton(page, 380, "", function()
-        Auction.Press(client, KEY)
-        ns.Refresh()
+        Press("BuyAll")
     end)
     page.buy:SetHeight(32)
     page.buy:SetPoint("BOTTOMLEFT", PAD, 12)
     page.skip = UI.CreateButton(page, 90, "Skip", function()
         Auction.Skip(client, KEY)
-        ns.Refresh()
+        ns.Refresh("Skip")
     end)
     page.skip:SetHeight(32)
     page.skip:SetPoint("LEFT", page.buy, "RIGHT", 6, 0)
@@ -346,7 +353,7 @@ function ns.BuildPage(frame)
 
     page:HookScript("OnShow", function()
         Auction.Claim(client)
-        ns.Refresh()
+        ns.Refresh("PageShown")
     end)
     page:HookScript("OnHide", function()
         editing = false
@@ -354,15 +361,24 @@ function ns.BuildPage(frame)
     end)
     page:HookScript("OnUpdate", function(self, elapsed)
         self.wait = (self.wait or 0) + elapsed
-        if self.wait >= 0.5 then ns.Refresh() end
+        if self.wait >= 0.5 then ns.Refresh("Timer") end
     end)
 end
 
-function ns.Refresh()
+-- OnTrade supplies a registered event name. Local actions use fixed labels.
+function ns.Refresh(trigger)
     if not (page and page:IsVisible()) then return end
     page.wait = 0
+    local refresh = D.Begin("Consumables", REFRESH[view])
+    D.Event("debug", "Consumables", trigger or "Settings", refresh)
+    D.Count("Consumables", trigger or "Settings")
+    local plan = D.Begin("Consumables", "Plan")
     local now, side, all = ns.Lists(view, open)
+    D.Finish(plan, "ok")
+    local auction = D.Begin("Consumables", "AuctionUpdate")
     Auction.Update(client, KEY, all, true)
+    D.Finish(auction, "ok")
+    local render = D.Begin("Consumables", "Render")
     page.title:SetText(now.title)
     left:Fill({ { items = now.items } })
     right:Fill(side, EMPTY[view])
@@ -383,4 +399,6 @@ function ns.Refresh()
         tinsert(lines, ("%d left%s"):format(missing, cost > 0 and ", about " .. UI.Coins(cost >= 100 and cost - cost % 100 or cost) or ""))
     end
     page.note:SetText(table.concat(lines, "\n"))
+    D.Finish(render, "ok")
+    D.Finish(refresh, "ok")
 end

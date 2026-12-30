@@ -1,5 +1,6 @@
 -- The enchants, which one is tracked and how far along it is, and the tip to suggest.
 -- Materials are from the game's own tables for Forever, which differ from Classic.
+if OlsenForever.Diagnostics then OlsenForever.Diagnostics.Load(...) end -- startup timing begins here
 local _, ns = ...
 
 -- fits: "melee" is any melee weapon, "twohand" only two-handed ones, staves included.

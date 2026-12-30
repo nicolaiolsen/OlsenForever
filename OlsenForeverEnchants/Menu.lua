@@ -25,6 +25,7 @@ OlsenForever.AddAuctionPage("Enchants", ns.BuildPage)
 local login = CreateFrame("Frame")
 login:RegisterEvent("PLAYER_LOGIN")
 login:SetScript("OnEvent", function()
+    local started = OlsenForever.Diagnostics.Startup("Enchants")
     OlsenForeverEnchantsCharDB = OlsenForeverEnchantsCharDB or {}
     ns.char = OlsenForeverEnchantsCharDB -- char.pin is the key of the tracked enchant, char.view of the one on the page
     ns.char.progress = ns.char.progress or {} -- enchant = { given = { item = amount }, step, stay = wait with leaving step 1 }
@@ -34,4 +35,5 @@ login:SetScript("OnEvent", function()
     -- char.point is where the tracking window was dragged to
     C_Timer.After(0, ns.UpdateTracker) -- once Auctionator has its prices ready, which the tip needs
     OlsenForever.OnTrade(ns.Refresh)
+    OlsenForever.Diagnostics.Ready("Enchants", started)
 end)

@@ -1,6 +1,7 @@
 -- Works out what to have now, what comes up in the next levels, how much is left after those,
 -- and what goes under Endgame and Other.
 local _, ns = ...
+local D = OlsenForever.Diagnostics
 
 local MAX_LEVEL = 60
 local AHEAD = 4 -- levels whose items "Coming up" lists; the later ones are summed up
@@ -263,6 +264,7 @@ end
 -- Weapon stones get a look per kind of stone your weapons take, attack oils count each weapon.
 -- Spell oils stay at one, for the main hand.
 local function LookAtAll(level)
+    D.Count("Consumables", "SelectionPasses")
     local looks, weapons = {}, math.max(#Weapons(), 1)
     for _, name in ipairs(Names()) do
         local chain = ns.CHAINS[name]
@@ -428,6 +430,7 @@ local function Count(row, level, extra)
     row.extra, row.one = extra, true
     row.auto = row.batch and 1 or Estimate(item, level, row.untilLevel, row.weapons)
     row.need = math.min((row.batch and ns.char.batch or ns.char.amounts)[item] or row.auto, Stack(item))
+    D.Count("Consumables", "ItemCountCalls")
     row.bags, row.mail = C_Item.GetItemCount(item) or 0, OlsenForever.Mail.Amount(item)
     row.short = row.batch and row.need or math.max(row.need - row.bags - row.mail, 0)
 end
@@ -451,6 +454,9 @@ function ns.Lists(view, open)
     local now, side = tremove(mine, 1), mine
     for _, row in ipairs(now.items) do Count(row, level) tinsert(all, row) end
     for _, group in ipairs(mine) do
+        if view ~= "coming" and #group.items > 0 then
+            D.Count("Consumables", "HiddenComingRows", #group.items)
+        end
         for _, row in ipairs(group.items) do Count(row, level, true) tinsert(all, row) end
         for _, sum in ipairs(group.sums or {}) do
             SumUp(sum, level)

@@ -2,6 +2,7 @@
 --   1. usable now (level and any other requirement met) and plain food or drink
 --   2. restores the most
 --   3. conjured over regular when they restore the same
+if OlsenForever.Diagnostics then OlsenForever.Diagnostics.Load(...) end -- startup timing begins here
 local _, ns = ...
 
 local CONSUMABLE, FOOD_AND_DRINK = 0, 5 -- item class and subclass

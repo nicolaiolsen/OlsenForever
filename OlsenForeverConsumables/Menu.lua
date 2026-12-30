@@ -118,7 +118,7 @@ OlsenForever.RegisterModule(ADDON, {
             return
         end
         AddFocus(page)
-        page:AddRow("Buy for at most"):AddSlider(ns.char, "hours", 1, 40, ns.Refresh, "hours")
+        page:AddRow("Buy for at most"):AddSlider(ns.char, "hours", 1, 40, function() ns.Refresh() end, "hours")
         AddTypes(page)
         page:AddButtons({ "Reset lists", function()
             wipe(ns.char.lists)
@@ -139,6 +139,7 @@ if ns.HasList() then OlsenForever.AddAuctionPage("Consumables", ns.BuildPage) en
 local login = CreateFrame("Frame")
 login:RegisterEvent("PLAYER_LOGIN")
 login:SetScript("OnEvent", function()
+    local started = OlsenForever.Diagnostics.Startup("Consumables")
     OlsenForeverConsumablesCharDB = OlsenForeverConsumablesCharDB or {}
     ns.char = OlsenForeverConsumablesCharDB
     ns.char.amounts = ns.char.amounts or {} -- item = how many to keep, where you changed it
@@ -149,4 +150,5 @@ login:SetScript("OnEvent", function()
     -- ns.char.focus is the focus you chose
     ns.char.pricey, ns.char.added = nil, nil -- from older versions
     OlsenForever.OnTrade(ns.Refresh)
+    OlsenForever.Diagnostics.Ready("Consumables", started)
 end)

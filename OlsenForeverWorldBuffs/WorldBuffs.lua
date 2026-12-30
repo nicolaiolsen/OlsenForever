@@ -1,5 +1,6 @@
 -- Sound and toast when a world buff is gained or refreshed in a capital city,
 -- and when Well Fed is gained or refreshed anywhere.
+if OlsenForever.Diagnostics then OlsenForever.Diagnostics.Load(...) end -- startup timing begins here
 local ADDON = ...
 
 -- Every food's Well Fed is a spell of its own, but they share the name. This ID is only
@@ -273,7 +274,9 @@ end
 local zoneEvents = CreateFrame("Frame")
 zoneEvents:RegisterEvent("PLAYER_LOGIN")
 zoneEvents:SetScript("OnEvent", function(self, event)
+    local started
     if event == "PLAYER_LOGIN" then
+        started = OlsenForever.Diagnostics.Startup("WorldBuffs")
         LoadSettings()
         foodEvents:RegisterUnitEvent("UNIT_AURA", "player")
         self:RegisterEvent("PLAYER_ENTERING_WORLD")
@@ -281,6 +284,7 @@ zoneEvents:SetScript("OnEvent", function(self, event)
         self:RegisterEvent("PLAYER_UPDATE_RESTING")
     end
     UpdateListening()
+    OlsenForever.Diagnostics.Ready("WorldBuffs", started)
     if event == "PLAYER_ENTERING_WORLD" then
         C_Timer.After(2, UpdateListening) -- the map can be unknown right after a loading screen
     end

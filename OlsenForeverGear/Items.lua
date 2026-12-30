@@ -5,6 +5,7 @@
 -- P plate) or K cloak, N necklace, R ring, followed by the number of the slot. Stats: str agi sta
 -- int spi, ap attack power, sp spell power, heal healing, ar fi fr ho na sh power of one school,
 -- mp5, crit in percent.
+if OlsenForever.Diagnostics then OlsenForever.Diagnostics.Load(...) end -- startup timing begins here
 local _, ns = ...
 
 -- Sold with these stats: [item] = "name|kind|level|stats"

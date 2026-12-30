@@ -29,6 +29,12 @@ A page in the auction house, under the **Olsen Forever** tab, with the consumabl
 
 Lists: all nine classes. Amounts and settings are kept per character. Needs Auctionator.
 
+## Diagnostics
+
+The [shared diagnostics](../README.md) time visible refreshes by view and split them into planning, auction updates and rendering. Debug events identify the trigger, such as a timer, view selection or auction event. A Buy click covers the button press and immediate refresh. Check the linked Auction events for the actual purchase outcome.
+
+The profiler counts refresh triggers, selection passes, item count calls and hidden Coming up rows added to the pricing list while viewing Endgame or Other. A hidden row can share an item with a visible row or have a cached price. Auction counts attempts separately from API calls that returned. Neither proves the server accepted a request.
+
 ## Files
 
 - `Items.lua`: the items, which replaces which, and what is recommended for each class and focus. New items go here, and new chains into `ns.ORDER` too

@@ -1,4 +1,5 @@
 -- The buffs each class can give, and the macros the toast's buttons run.
+if OlsenForever.Diagnostics then OlsenForever.Diagnostics.Load(...) end -- startup timing begins here
 local _, ns = ...
 
 -- Every rank, lowest first. All of these last an hour, except the warlock's and shaman's, who have

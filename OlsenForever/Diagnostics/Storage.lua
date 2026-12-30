@@ -1,0 +1,125 @@
+-- The offline reader accepts only these versioned records. Never serialize event
+-- arguments, messages, player identifiers, stack frames or arbitrary Lua tables.
+local addon, ns = ...
+local Store = {}
+ns.DiagnosticStore = Store
+
+local MAX_EVENTS, MAX_RUNS, MAX_SESSIONS, MAX_BOOTS = 5000, 5, 3, 10
+local history, boots, session, events, sequence, runID
+local useful -- the session holds an event other than a settings change
+local function Line(...)
+    return table.concat({ "OF1", ... }, "|")
+end
+local function Ms(n)
+    return ("%.3f"):format(n)
+end
+
+function Store.Open(clockName)
+    local db = OlsenForeverDiagnosticsDB
+    if type(db) ~= "table" or db.schema ~= 1 then
+        db = { schema = 1, serial = 0, sessions = {} }
+        OlsenForeverDiagnosticsDB = db
+    end
+    db.serial = db.serial + 1
+    history = db.sessions
+    if type(db.boots) ~= "table" then db.boots = {} end
+    boots = db.boots
+    session = {
+        id = db.serial, started = GetServerTime(), clock = clockName,
+        version = C_AddOns.GetAddOnMetadata(addon, "Version") or "unknown",
+        runs = {}, dropped = 0,
+    }
+    events, sequence, runID, useful = {}, 0, 0, false
+end
+
+-- One small record per login or reload, kept apart from the event sessions so
+-- quiet reloads stay visible without pushing out a useful recording.
+-- B: session, server time, version, kind, clock, ms to PLAYER_LOGIN, ms to world.
+-- L: session, module, ms from first file to ADDON_LOADED, ms of PLAYER_LOGIN work.
+function Store.SaveBoot(boot)
+    local function Opt(n) return n and Ms(n) or "" end
+    local rows = { Line("B", session.id, session.started, session.version, boot.kind,
+        session.clock, Opt(boot.login), Opt(boot.world)) }
+    for _, code in ipairs(boot.order) do
+        local m = boot.modules[code]
+        local startup = (m.pending or 0) > 0 and "" or Ms(m.startup)
+        rows[#rows + 1] = Line("L", session.id, code, Opt(m.files), startup)
+    end
+    boots[#boots + 1] = rows
+    while #boots > MAX_BOOTS do table.remove(boots, 1) end
+end
+
+function Store.Clear()
+    wipe(boots)
+    wipe(history)
+    wipe(session.runs)
+    wipe(events)
+    sequence, session.dropped, useful = 0, 0, false
+end
+
+function Store.Status()
+    return session.id, #events, math.max(0, sequence - MAX_EVENTS)
+end
+
+function Store.Append(at, level, module, name, span, duration, value, outcome)
+    if span and span.async and (duration or outcome == "Start") then module = module .. "Wait" end
+    -- Lua's default number conversion can round large integer auction IDs.
+    if value and value % 1 == 0 then value = ("%.0f"):format(value) end
+    -- If formatting fails, the last good ring and its cursor still agree.
+    events[sequence % MAX_EVENTS + 1] = Line("E", session.id, sequence + 1, Ms(at),
+        level, module, name, span and span.trace or 0, span and span.id or 0,
+        span and span.parent or 0, duration and Ms(duration) or "", value or "", outcome or "")
+    sequence = sequence + 1
+    if module ~= "Diagnostics" then useful = true end
+end
+
+function Store.SaveRun(run, elapsed, status)
+    local id = runID + 1
+    local rows = { Line("R", session.id, id, Ms(run.start), Ms(elapsed), status,
+        run.filter, run.level, run.tracing and 1 or 0) }
+    for module, metrics in pairs(run.metrics) do
+        for name, m in pairs(metrics) do
+            rows[#rows + 1] = Line("M", session.id, id, module, name, m.calls,
+                Ms(m.total), Ms(m.min), Ms(m.max), Ms(m.self), m.slow)
+        end
+    end
+    for module, counters in pairs(run.counters) do
+        for name, count in pairs(counters) do
+            rows[#rows + 1] = Line("C", session.id, id, module, name, count)
+        end
+    end
+    local runs = session.runs
+    runs[#runs + 1] = rows
+    if #runs > MAX_RUNS then table.remove(runs, 1) end
+    runID = id
+    return runID
+end
+
+-- Compact the ring once on logout/reload. Keep the newest records across sessions.
+-- A session with only settings changes is not kept, so it cannot push out a capture.
+function Store.Close()
+    if not session or (not useful and #session.runs == 0) then return end
+    session.events = {}
+    session.dropped = sequence - #events
+    for i = session.dropped + 1, sequence do
+        session.events[#session.events + 1] = events[(i - 1) % MAX_EVENTS + 1]
+    end
+    session.header = Line("S", session.id, session.started, session.version, session.clock, session.dropped)
+    table.insert(history, session)
+    while #history > MAX_SESSIONS do table.remove(history, 1) end
+    local left, runs = MAX_EVENTS, MAX_RUNS
+    for i = #history, 1, -1 do
+        local s = history[i]
+        if #s.events > left then
+            local tail = {}
+            for j = #s.events - left + 1, #s.events do tail[#tail + 1] = s.events[j] end
+            local dropped = s.dropped + #s.events - left
+            s.header = Line("S", s.id, s.started, s.version, s.clock, dropped)
+            s.events, s.dropped = tail, dropped
+        end
+        left = left - #s.events
+        while #s.runs > runs do table.remove(s.runs, 1) end
+        runs = runs - #s.runs
+        if #s.events == 0 and #s.runs == 0 then table.remove(history, i) end
+    end
+end

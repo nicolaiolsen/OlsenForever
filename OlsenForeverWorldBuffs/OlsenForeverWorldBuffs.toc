@@ -3,7 +3,7 @@
 ## Notes: Sound and toast when Rallying Cry of the Dragonslayer or Warchief's Blessing is gained or refreshed in a capital city, and when Well Fed is, anywhere. /fwb for options.
 ## Author: Olsen Forever
 ## Category: Olsen Forever
-## Version: 1.12.0
+## Version: 1.13.0
 ## DefaultState: disabled
 ## IconTexture: Interface\Icons\INV_Misc_Head_Dragon_01
 ## Dependencies: OlsenForever

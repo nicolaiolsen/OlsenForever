@@ -4,3 +4,8 @@
 !/README.md
 !/OlsenForever*/
 !/.github/
+!/Tools/
+/Tools/*
+!/Tools/Diagnostics/
+/Tools/Diagnostics/*
+!/Tools/Diagnostics/Analyze.ps1

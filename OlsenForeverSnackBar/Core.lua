@@ -300,6 +300,7 @@ local events = CreateFrame("Frame")
 events:RegisterEvent("PLAYER_LOGIN")
 events:SetScript("OnEvent", function(self, event)
     if event == "PLAYER_LOGIN" then
+        local started = OlsenForever.Diagnostics.Startup("SnackBar")
         LoadSettings()
         UI.UseAccent()
         for _, name in ipairs({
@@ -311,6 +312,7 @@ events:SetScript("OnEvent", function(self, event)
         -- Some UI addons change the scale directly, which fires no event.
         hooksecurefunc(UIParent, "SetScale", function() Queue(0.3) end)
         ns.Update()
+        OlsenForever.Diagnostics.Ready("SnackBar", started)
     elseif event == "PLAYER_REGEN_DISABLED" then
         StopDrag() -- the last moment the bar can still be moved
         ns.HideList()

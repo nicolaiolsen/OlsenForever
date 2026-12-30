@@ -1,5 +1,5 @@
 -- Alert sounds the modules can play and offer in a dropdown.
-OlsenForever = {}
+OlsenForever = OlsenForever or {} -- the recorder loads first and creates it
 
 local BUILTIN = {
     { "Map Ping", SOUNDKIT.MAP_PING or 3175 },

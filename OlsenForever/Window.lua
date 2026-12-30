@@ -65,7 +65,9 @@ OlsenForever.RegisterModule(ADDON, {
         page:AddHeader("Developer")
         page:AddRow("Dev mode"):AddSwitch(OlsenForeverDB, "devMode", function()
             devReload:SetShown(OlsenForeverDB.devMode)
+            ns.DiagnosticsDevChanged()
         end)
+        ns.BuildDiagnostics(page)
     end,
 })
 
@@ -255,7 +257,9 @@ end
 
 SLASH_OLSENFOREVER1 = "/of"
 SLASH_OLSENFOREVER2 = "/olsen"
-SlashCmdList.OLSENFOREVER = function() OlsenForever.Toggle() end
+SlashCmdList.OLSENFOREVER = function(text)
+    if not ns.DiagnosticsCommand(text or "") then OlsenForever.Toggle() end
+end
 
 ---------------------------------------------------------------- Minimap icon
 
@@ -278,6 +282,7 @@ login:SetScript("OnEvent", function(_, event)
         end)
         return
     end
+    local started = OlsenForever.Diagnostics.Startup("Core")
     OlsenForeverDB = OlsenForeverDB or {}
     if OlsenForeverDB.guideButton == nil then
         -- Earlier versions always created the minimap table and enabled the guide button.
@@ -304,4 +309,5 @@ login:SetScript("OnEvent", function(_, event)
         login:RegisterEvent("PLAYER_ENTERING_WORLD")
         login.reopen = reopen
     end
+    OlsenForever.Diagnostics.Ready("Core", started)
 end)

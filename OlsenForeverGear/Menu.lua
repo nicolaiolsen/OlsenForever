@@ -55,6 +55,7 @@ if ns.HasList() then OlsenForever.AddAuctionPage("Gear", ns.BuildPage) end
 local login = CreateFrame("Frame")
 login:RegisterEvent("PLAYER_LOGIN")
 login:SetScript("OnEvent", function()
+    local started = OlsenForever.Diagnostics.Startup("Gear")
     OlsenForeverGearCharDB = OlsenForeverGearCharDB or {}
     ns.char = OlsenForeverGearCharDB
     ns.char.picks = ns.char.picks or {} -- place = the piece you chose over the suggested one
@@ -73,4 +74,5 @@ login:SetScript("OnEvent", function()
         if event == "MAIL_INBOX_UPDATE" then ns.ScanMail() end
         ns.Refresh()
     end)
+    OlsenForever.Diagnostics.Ready("Gear", started)
 end)

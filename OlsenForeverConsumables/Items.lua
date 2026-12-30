@@ -1,6 +1,7 @@
 -- The items, which replaces which, and what is recommended for each class. From the twink
 -- guides, their recipe and consumables-progression.md. IDs and levels were checked on Wowhead's
 -- Forever pages.
+if OlsenForever.Diagnostics then OlsenForever.Diagnostics.Load(...) end -- startup timing begins here
 local _, ns = ...
 
 -- How many of a kind you use up in an hour of play, and how many stack if the game doesn't say.

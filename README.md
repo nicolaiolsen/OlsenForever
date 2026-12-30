@@ -15,6 +15,57 @@ Under **General**, **Guide arrow button** adds a button to the atrocityEssential
 
 **Dev mode** under General adds a **Reload UI** button to the top of the window. With it on, a window left open at a reload opens again on the same tab. It starts off.
 
+## Diagnostics
+
+Version 1.13.0 records warnings and errors by default. It also records every login and reload, with how long each addon in the suite takes to load and start. The first detailed instruments cover the shared auction engine and the Consumables page. Lua exceptions still go to the game's error handler and BugGrabber. The recorder does not intercept chat or automatically upload data.
+
+The diagnostics controls and commands are available only in **Dev mode**. Open `/of` and turn it on in General. Without Dev mode the recorder runs in regular mode: warnings, errors and startup times only. Leave the filter on **All** to follow work between modules. **Status** reports the current session ID, level, tracing, profiling and event counts. **Clear history** asks before removing all diagnostic history, startup records included, and stopping the current run.
+
+Every change to the recording settings is logged, whatever the level: Dev mode, logging level, tracing, module filter, profiling start and stop, and clearing. With Dev mode on, each session also records the level it starts with. A session holding only settings changes is not saved, so toggling settings never pushes out a capture.
+
+| Command (Dev mode) | Effect |
+|---|---|
+| `/of diagnostics` | Show recording status |
+| `/of log debug` | Include actions, item IDs and refresh triggers. Levels are off, error, warning, info, debug and trace |
+| `/of trace on` | Include timed steps with trace, span and parent IDs. Use `/of trace off` to stop |
+| `/of profile start` | Start collecting call counts, timings and API counters |
+| `/of profile stop` | Finish the current run |
+| `/of diagnostics clear` | Ask to clear all sessions |
+
+Logging, tracing and profiling are independent. For a detailed capture, set the log to debug, turn on tracing, start profiling, then reproduce the action. Stop profiling, turn off tracing, set the log back to warning and type `/reload`. For lower overhead when comparing timings, profile with tracing off and logging at warning. Each run records and locks the filter, log level and tracing setting until stopped.
+
+The logging level persists while Dev mode stays on. Tracing, module filters and profiling reset on login or reload. Turning off Dev mode returns to regular mode: it stops profiling, turns off tracing, resets the filter and restores warning level. A login or reload without Dev mode always starts in regular mode. A reload or logout during profiling saves an interrupted run. Only completed steps within a single run count towards its totals. Unsaved data can be lost on a crash.
+
+The account's `SavedVariables/OlsenForever.lua` stores up to three nonempty sessions, 5,000 recent events and five runs across those sessions in `OlsenForeverDiagnosticsDB`. Startup records are kept apart, for the last ten logins and reloads, so a quiet reload never pushes out a useful recording. A long recording can overwrite the start of a trace. If the recorder fails, it warns once and stops collecting. Reload or logout still attempts to save completed profiles and retained events. The file also holds normal settings. Keep it private.
+
+### Reading a recording
+
+From the AddOns source folder in Windows PowerShell, run the [offline analyser](Tools/Diagnostics/Analyze.ps1) with the path to the saved file. It reads data without running Lua. The tool stays outside the release ZIP.
+
+```powershell
+$capture = '..\..\WTF\Account\YOUR_ACCOUNT\SavedVariables\OlsenForever.lua'
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\Tools\Diagnostics\Analyze.ps1 -Path $capture
+```
+
+Each report starts with the retained logins and reloads: whether it was a login or a reload, the time to `PLAYER_LOGIN` and to the first `PLAYER_ENTERING_WORLD`, and the suite's total load and startup time. A table per module follows for the selected session, or the latest recorded one. **Files** runs from the module's first file to its `ADDON_LOADED`, which includes its saved variables. **Startup** is its `PLAYER_LOGIN` work. A dash means its login code started but never finished, usually because of a Lua error. Core's file time includes reading `OlsenForever.lua`, which holds the diagnostic history, so it grows with the history and drops after a clear. The times to login and world also include other addons and the game, so compare them only between sessions of the same kind. The first login after starting the game is usually slower than a reload.
+
+By default the report shows the latest session and its latest run. Add `-Session 12 -Run 2` to select a previous profile or `-Session 12 -Trace 42` for one ordered trace. The session start is UTC. Event times are milliseconds from the first Olsen Forever file loading. The report ends with the recording settings changes in the session. A span ID identifies a step or request within a session. Zero means no recorded identifier. The game may omit request IDs, so a response matched to the pending request is evidence of how the addon handled it. An unmatched event alone cannot establish that a previous request succeeded.
+
+**Total** includes nested steps. **Self** excludes timed synchronous children. **Slow** counts steps taking at least 5 ms. The report ranks local work separately from **AuctionWait**. A matched request ends at the arrival of the event that resolves it. The event duration measures local handling, and Notify measures listener refreshes. A multi-step purchase includes intermediate steps before the final response. Waits can also end on a timeout or cancellation. Avoid adding nested totals together. These measurements include recorder overhead and measure elapsed time. The GetTime fallback can report zero for work inside a single frame.
+
+Auction attempts are counted before calling the game API and returns after the call completes. Only a separate confirmation indicates success. At debug level, the analyser compares auction IDs from unmatched bid confirmations with earlier attempts in the same session. A candidate is a lead to investigate. It never changes ownership or triggers a purchase.
+
+### Instrumenting a module
+
+Use `local D = OlsenForever.Diagnostics`. Pass fixed module and operation names made of letters, digits and underscores. Reserve the module suffix `Wait` for the recorder. Never pass player data, messages or raw event arguments.
+
+- Every module starts its first file with `if OlsenForever.Diagnostics then OlsenForever.Diagnostics.Load(...) end` and wraps its `PLAYER_LOGIN` work in `local started = D.Startup("SnackBar")` and `D.Ready("SnackBar", started)`. Call Ready before every return. The module name is the folder name without `OlsenForever`. These record once per session, outside the log level and filter.
+- Use `local step = D.Begin("Consumables", "Plan")` and `D.Finish(step, "Done")` for synchronous work. Close steps in reverse order on every exit. Keep them within one callback. A disabled recorder returns nil, which Finish accepts.
+- Use `D.Count("Consumables", "SelectionPasses")` for frequent calls. Use `D.Event("debug", "Auction", "SearchAttempt", request, itemID)` for a specific event with an optional numeric value.
+- Store the async step with the pending operation. Use `D.Begin("Auction", "Purchase", nil, true)` to stay on the click's trace. For a price queue use `D.Begin("Auction", "Search", nil, "request")`. Each search starts a separate trace linked to the step that triggered it. The analyser shows that link when the parent is available.
+- Start a response handler with `D.Begin("Auction", event, nil, "response")`. When the handler resolves the request, finish the request inside that handler and pass it to `D.Finish(response, "Done", request)`. Use nil for an unmatched response.
+- When a request is known at entry, pass it as the third argument to Begin. If the match is discovered later, earlier events cannot be relabelled. Pass the known request explicitly to events and child steps, or defer those steps until the response is finished and use the finished response as their parent.
+
 ## Experimental modules
 
 These modules are available from source and excluded from WowUp release ZIPs. In `/of`, they appear together under **Experimental** at the bottom of the sidebar, even when disabled. The section appears only when at least one experimental module is installed. Choose **Enable anyway** to turn one on, then reload. Cancel leaves it off.

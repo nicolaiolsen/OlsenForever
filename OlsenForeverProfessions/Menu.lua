@@ -76,6 +76,7 @@ local events = CreateFrame("Frame")
 events:RegisterEvent("PLAYER_LOGIN")
 events:SetScript("OnEvent", function(self, event, ...)
     if event == "PLAYER_LOGIN" then
+        local started = OlsenForever.Diagnostics.Startup("Professions")
         OlsenForeverProfessionsDB = OlsenForeverProfessionsDB or {}
         OlsenForeverProfessionsCharDB = OlsenForeverProfessionsCharDB or {}
         ns.db, ns.char = OlsenForeverProfessionsDB, OlsenForeverProfessionsCharDB
@@ -90,6 +91,7 @@ events:SetScript("OnEvent", function(self, event, ...)
         end
         for name in pairs(handlers) do self:RegisterEvent(name) end
         OlsenForever.OnTrade(OnTrade)
+        OlsenForever.Diagnostics.Ready("Professions", started)
         return
     end
     handlers[event](...)

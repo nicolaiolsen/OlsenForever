@@ -1,6 +1,7 @@
 -- The leveling path and the sums behind it. Follows Wowhead's "Easiest" guides for WoW
 -- Forever, 1 to 225. Skill levels, reagents, prices and trainers were checked there too.
 -- Tailoring and Enchanting leave its path where that costs far more.
+if OlsenForever.Diagnostics then OlsenForever.Diagnostics.Load(...) end -- startup timing begins here
 local _, ns = ...
 
 ns.ITEMS = {

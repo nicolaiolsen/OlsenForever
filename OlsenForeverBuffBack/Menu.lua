@@ -99,7 +99,9 @@ end
 local login = CreateFrame("Frame")
 login:RegisterEvent("PLAYER_LOGIN")
 login:SetScript("OnEvent", function()
+    local started = OlsenForever.Diagnostics.Startup("BuffBack")
     LoadSettings()
     ns.LoadRankNames()
     ns.StartDetecting() -- begins at the PLAYER_ENTERING_WORLD that follows
+    OlsenForever.Diagnostics.Ready("BuffBack", started)
 end)
