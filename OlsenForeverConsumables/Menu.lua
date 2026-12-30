@@ -31,7 +31,47 @@ local function CreateHelp(row)
     return help
 end
 
--- A type of consumable, with a switch that puts it on your list.
+-- The rank this character always takes of a type: the best one for sale, or one of them.
+local function CreateRankMenu(row)
+    return UI.CreateDropdown(row, 150, function(root)
+        local name = row.name
+        if not name then return end -- not filled in yet
+        local ranks = ns.Ranks(name)
+        local function Caption(item)
+            if row.rank and row.rank.OverrideText then
+                row.rank:OverrideText(ns.NAMES[item] or "Best for sale")
+            end
+        end
+        local saved
+        for _, rank in ipairs(ranks) do
+            if rank.saved then saved = rank.item end
+        end
+        Caption(saved)
+        local function IsSelected(item)
+            for _, rank in ipairs(ranks) do
+                if rank.saved then return rank.item == item end
+            end
+            return not item
+        end
+        local function Select(item)
+            ns.Pick(name, item or nil)
+            for _, rank in ipairs(ranks) do rank.saved = rank.item == item end
+            Caption(item)
+            ns.Refresh()
+        end
+        root:CreateRadio("Best for sale", IsSelected, Select, false)
+        for i = #ranks, 1, -1 do
+            local rank = ranks[i]
+            local label = ("%s   Level %d   %s"):format(ns.NAMES[rank.item], rank.level,
+                rank.price and UI.Coins(rank.price) or "No scan price")
+            root:CreateRadio(label, IsSelected, Select, rank.item):SetTooltip(function(tooltip)
+                tooltip:SetItemByID(rank.item)
+            end)
+        end
+    end)
+end
+
+-- A type of consumable, with its rank and a switch that puts it on your list.
 local function CreateType(list)
     local row = CreateFrame("Frame", nil, list.sheet)
     row:SetSize(UI.PAGE_WIDTH, ROW)
@@ -44,6 +84,11 @@ local function CreateType(list)
     row.switch:SetPoint("RIGHT", -4, 0)
     row.help = CreateHelp(row)
     row.help:SetPoint("RIGHT", row.switch, "LEFT", -10, 0)
+    row.rank = CreateRankMenu(row)
+    row.rank:SetPoint("RIGHT", row.help, "LEFT", -6, 0)
+    row.label:SetPoint("RIGHT", row.rank, "LEFT", -6, 0)
+    row.label:SetJustifyH("LEFT")
+    row.label:SetWordWrap(false)
     row:EnableMouse(true)
     row:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
@@ -70,6 +115,9 @@ local function FillTypes(list)
             row.name, row.item = entry.name, entry.item
             row.label:SetText(entry.label)
             row.switch.Paint()
+            local multiple = ns.HasRanks(entry.name)
+            row.rank:SetShown(multiple)
+            if multiple then row.rank:GenerateMenu() end
             row:SetPoint("TOPLEFT", 0, -y)
             row:Show()
             y = y + ROW
@@ -122,11 +170,10 @@ OlsenForever.RegisterModule(ADDON, {
         AddTypes(page)
         page:AddButtons({ "Reset lists", function()
             wipe(ns.char.lists)
-            wipe(ns.char.picks)
+            ns.ResetPicks()
             ns.Refresh()
         end }, { "Reset amounts", function()
-            wipe(ns.char.amounts)
-            wipe(ns.char.batch)
+            ns.ResetAmounts()
             ns.Refresh()
         end })
     end,
@@ -142,8 +189,15 @@ login:SetScript("OnEvent", function()
     local started = OlsenForever.Diagnostics.Startup("Consumables")
     OlsenForeverConsumablesCharDB = OlsenForeverConsumablesCharDB or {}
     ns.char = OlsenForeverConsumablesCharDB
-    ns.char.amounts = ns.char.amounts or {} -- item = how many to keep, where you changed it
-    ns.char.batch = ns.char.batch or {} -- item = how many a click in Endgame buys, likewise
+    -- Changed amounts last one auction visit since 1.20.0, so saved ones go, once.
+    if ns.char.amounts or ns.char.batch then
+        local dropped = 0
+        for _, key in ipairs({ "amounts", "batch" }) do
+            for _ in pairs(ns.char[key] or {}) do dropped = dropped + 1 end
+            ns.char[key] = nil
+        end
+        OlsenForever.Diagnostics.Event("info", "Consumables", "PreferenceMigration", nil, dropped)
+    end
     ns.char.lists = ns.char.lists or {} -- the types you moved, for each focus: name = true (your list) or false
     ns.char.picks = ns.char.picks or {} -- type = the rank you picked over the best one
     ns.char.hours = ns.char.hours or ns.MOST_HOURS -- of play to buy for at most

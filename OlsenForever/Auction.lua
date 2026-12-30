@@ -1,6 +1,8 @@
 -- Buys what a module's list is short of. The game wants a click for each purchase. What stacks
 -- is bought by amount: the game quotes a price, which is confirmed only if it is not above what
 -- was shown. What does not stack is bought one auction per click, at the price shown.
+-- A price far above your last scan's, or one with no scan price to hold it against, takes a second
+-- press.
 --
 -- Only one purchase can run at a time, so the modules share this. Each passes a `client`,
 -- { name, onBought(key, item, amount), buyText }, and a `key` for the list, which keeps what was
@@ -21,6 +23,7 @@ local PATIENCE = 8 -- seconds to wait for the auction house
 local PRICEY = 1.5 -- times the last scan's price
 local BY_PRICE = { { sortOrder = 0, reverseSort = false } } -- for what stacks
 local BY_BUYOUT = { { sortOrder = 4, reverseSort = false } } -- for the rest
+local NO_SCAN = "No scan price. Press again to buy."
 
 local names = ns.itemNames
 local isOpen = false
@@ -31,7 +34,8 @@ local quotes = {} -- quotes[item] = { wanted, amount, total, at, auction, one = 
 local loading = {} -- last item data request, independent of price throttling
 local asked = {} -- asked[item] = when its price was last looked up
 local lookup -- { item, at }, the price being looked up; one at a time
-local agreed = {} -- agreed[item]: the quote or offer of one that was pressed once at a high price
+local agreed = {} -- agreed[item]: the quote or offer of one pressed once at a high or unknown price
+local asking, askingKey, askingCurrent -- only one displayed offer may await confirmation
 local buying -- { client, key, item, amount, total, at, single, auction, confirmed }
 local uncertain = {} -- keyed by the same item/version as wants, across auction visits
 local pendingCommodity -- commodity receipts carry no ID, do not overlap unresolved orders
@@ -134,8 +138,9 @@ end
 -- The auction house's own item key info knows. Without it (not loaded yet), the stack size is the guess.
 local function IsSingle(id)
     if gear[id] then return true end
+    if kinds[id] ~= nil then return kinds[id] end
     local size = C_Item.GetItemMaxStackSizeByID(id)
-    if kinds[id] == nil and C_AuctionHouse and C_AuctionHouse.MakeItemKey and C_AuctionHouse.GetItemKeyInfo then
+    if C_AuctionHouse and C_AuctionHouse.MakeItemKey and C_AuctionHouse.GetItemKeyInfo then
         local info = C_AuctionHouse.GetItemKeyInfo(C_AuctionHouse.MakeItemKey(id))
         if info and type(info.isCommodity) == "boolean" then
             kinds[id] = not info.isCommodity
@@ -160,10 +165,57 @@ local function Unanswered(outcome)
     uncertain[order.item], buying = order, nil
     if not order.single then pendingCommodity = order.item end
     Forget(order.item)
-    print("Olsen Forever: No answer for " .. Name(order.item) .. ". Check your mail before trying again.")
+    local reason = outcome == "AmbiguousCommodity" and "Overlapping orders for " or "No answer for "
+    print("Olsen Forever: " .. reason .. Name(order.item) .. ". Check your mail before trying again.")
+end
+
+---------------------------------------------------------------- Purchases made elsewhere
+
+-- ExternalPurchases.lua watches them. These tell it what is ours, and keep the two apart.
+
+local function OwnCall(fn, ...)
+    ns.ownCall = true
+    local ok, err = pcall(fn, ...)
+    ns.ownCall = nil
+    if not ok then error(err, 0) end
+end
+
+function ns.OverlapCommodity()
+    if buying and buying.confirmed and not buying.single then
+        Unanswered("AmbiguousCommodity")
+    end
+end
+
+-- The game has one commodity quote, and another purchase has just taken it. Ours is dropped
+-- without cancelling, which would cancel theirs.
+function ns.OnOtherQuote()
+    if not buying or buying.single then return end
+    if buying.confirmed then
+        buying.otherQuote = true
+        return
+    end
+    EndPurchase("QuoteReplaced")
+    Forget(buying.item)
+    buying, message = nil, "Another purchase replaced this one. Nothing was bought."
+    return true
+end
+
+-- Could a commodity response still be for a purchase of ours?
+function ns.CommodityUnresolved()
+    if buying and not buying.single then return true end
+    return pendingCommodity ~= nil and Pending(pendingCommodity) ~= nil
+end
+
+function ns.IsOwnAuction(auction)
+    if gone[auction] or refused[auction] or buying and buying.auction == auction then return true end
+    for _, order in pairs(uncertain) do
+        if order.auction == auction then return true end
+    end
+    return false
 end
 
 function ns.SetAuctionOpen(open)
+    if ns.ExternalReset then ns.ExternalReset() end
     if buying then
         if buying.confirmed then Unanswered("UncertainOnReset") else CancelPurchase(nil, "CancelledOnReset") end
     end
@@ -304,6 +356,10 @@ function Auction.Update(client, key, list, all)
         end
     end
 
+    if asking and agreed[asking] and (key ~= askingKey or current ~= askingCurrent
+        or wants[asking] == nil or quotes[asking].wanted ~= wants[asking]) then
+        agreed[asking] = nil
+    end
     if client.manual then return end -- Gear advances its own finite queue, only after Search.
     -- Consumables can change views mid-search. Stop waiting for a hidden
     -- row without cancelling any purchase or bypassing the game's throttle.
@@ -326,19 +382,26 @@ function Auction.Update(client, key, list, all)
     end
 end
 
--- `each` is the price of the cheapest one, nil if there is none.
-local function SetQuote(id, amount, total, each, auction, itemKey)
+-- Is this still what was agreed to?
+local function SameOffer(a, b)
+    return a.amount == b.amount and a.total == b.total and a.auction == b.auction
+end
+
+-- `each` is the price of the cheapest one, nil if there is none. `empty` is only for a complete,
+-- timely search that found nothing to buy.
+local function SetQuote(id, amount, total, each, auction, itemKey, empty)
     local span
     if lookup and lookup.item == id then
         span = EndLookup(each and "Priced" or "NoOffer")
     end
     local now, old = GetTime(), quotes[id]
-    local quote = { wanted = wants[id], amount = amount, total = total, at = now, auction = auction, itemKey = itemKey }
+    local quote = { wanted = wants[id], amount = amount, total = total, at = now, auction = auction, itemKey = itemKey,
+        empty = empty }
     if each then quote.one = { amount = 1, total = each, at = now, auction = auction, itemKey = itemKey } end
-    if old and agreed[id] then -- still agreed if the price is the same
-        if agreed[id] == old and old.total == total then
+    if old and agreed[id] then -- still agreed if price, amount and listing are the same
+        if agreed[id] == old and SameOffer(old, quote) then
             agreed[id] = quote
-        elseif agreed[id] == old.one and old.one.total == each then
+        elseif agreed[id] == old.one and quote.one and SameOffer(old.one, quote.one) then
             agreed[id] = quote.one
         else
             agreed[id] = nil
@@ -454,7 +517,7 @@ function ns.OnAuctionResults(id)
     for i = 1, rows do
         if each and amount >= wanted then break end
         local offer = C_AuctionHouse.GetCommoditySearchResultInfo(id, i)
-        if not offer then return end
+        if not offer or not offer.quantity or not offer.unitPrice then return end
         local others = offer.quantity - (offer.numOwnerItems or 0)
         if others > 0 then
             local take = math.min(others, wanted - amount)
@@ -473,7 +536,9 @@ function ns.OnAuctionResults(id)
         end
         return
     end
-    return SetQuote(id, amount, total, each)
+    local empty = not each and ah.HasFullCommoditySearchResults ~= nil and ah.HasFullCommoditySearchResults(id)
+        and GetTime() - lookup.at <= PATIENCE
+    return SetQuote(id, amount, total, each, nil, nil, empty)
 end
 
 -- The item or gear key that search results are for.
@@ -526,7 +591,10 @@ local function Cheapest(id, itemKey, search)
             D.Event("debug", "Auction", "GroupedOffer", search.span, best.quantity)
         end
     end
-    return best, rejected and rejected.ListingGone == rows
+    -- A row that is old or unreadable leaves open whether there is really nothing to buy.
+    local doubtful = rejected ~= nil
+        and (rejected.ListingGone or rejected.MissingRow or rejected.MissingAuctionID or rejected.EmptyListing) ~= nil
+    return best, rejected and rejected.ListingGone == rows, doubtful
 end
 
 -- The same for what does not stack: the cheapest auction.
@@ -537,7 +605,7 @@ function ns.OnSingleResults(itemKey)
         return
     end
     if not isOpen or not wants[id] or not IsSingle(id) or buying and buying.item == id then return end
-    local best, stale = Cheapest(id, itemKey, lookup)
+    local best, stale, doubtful = Cheapest(id, itemKey, lookup)
     if stale and not gear[id] then
         -- The server can echo the just-bought auction. Keep the retry delay
         -- but leave the price unknown so the queue can check again.
@@ -545,7 +613,23 @@ function ns.OnSingleResults(itemKey)
         return EndLookup("Stale")
     end
     local price = best and best.buyoutAmount
-    return SetQuote(id, best and 1 or 0, price or 0, price, best and best.auctionID, itemKey)
+    local ah = C_AuctionHouse
+    local empty = not best and not doubtful and not gear[id] and ah.HasFullItemSearchResults ~= nil
+        and ah.HasFullItemSearchResults(itemKey) and GetTime() - lookup.at <= PATIENCE
+    return SetQuote(id, best and 1 or 0, price or 0, price, best and best.auctionID, itemKey, empty)
+end
+
+-- True only when a complete live search found nothing this client could buy: never for an old,
+-- partial, unreadable, unanswered or pending one. It does not start a search.
+function Auction.ConfirmedEmpty(client, id)
+    local quote = quotes[id]
+    if not (isOpen and MayBuy(client) and quote and quote.empty) then return false end
+    if GetTime() - quote.at > FRESH or lookup and lookup.item == id then return false end
+    return not (buying and buying.item == id) and not Pending(id)
+end
+
+local function HasScanPrice(id)
+    return (usual[id] or 0) > 0
 end
 
 -- How many times the last scan's price a quote or offer is.
@@ -572,16 +656,25 @@ end
 
 ---------------------------------------------------------------- Buying
 
--- For the button that goes down the list: its text, whether it can be pressed, a remark, and
--- whether Skip makes sense.
+local function ExternalWait(id)
+    if not ns.ExternalCommodityPending then return end
+    local seconds = ns.ExternalCommodityPending()
+    if seconds and IsSingle(id) == false then return "Wait " .. seconds .. "s" end
+end
+
+-- The main button's text, whether it can be pressed, a remark and whether Skip makes sense.
 function Auction.State(client, key)
     if buying then return "Buying " .. Name(buying.item), false end
     if not MayBuy(client) then return "Busy with " .. holder.name, false end
+    local remark = message
+    if remark == NO_SCAN and not agreed[asking] then remark = nil end -- what was asked about changed
     if not current then
-        if skipped[key] then return "Back to what you skipped", true, message end
-        return nil, false, message
+        if skipped[key] then return "Back to what you skipped", true, remark end
+        return nil, false, remark
     end
     local name = Name(current)
+    local wait = ExternalWait(current)
+    if wait then return wait, false, "Waiting for another auction order to clear.", true end
     local pending = Blocked(current)
     if pending then
         return "Check mail for " .. Name(pending), false, "Awaiting confirmation. You can skip this item.", true
@@ -589,23 +682,28 @@ function Auction.State(client, key)
     if IsYours(current) then
         return ("Buy %d %s yourself"):format(wants[current], name), false, "The button can't buy gear. Skip it when you have it.", true
     end
-    if not HasQuote(current) then return "Checking the price of " .. name, false, message, true end
+    if not HasQuote(current) then return "Checking the price of " .. name, false, remark, true end
     local quote = quotes[current]
-    if quote.amount == 0 then return "No " .. name .. " for sale. Look again", true, message, true end
+    if quote.amount == 0 then return "No " .. name .. " for sale. Look again", true, remark, true end
     local price = ns.Coins(quote.total)
-    if quote.total > GetMoney() then return ("%s: not enough gold (%s)"):format(name, price), false, message, true end
+    if quote.total > GetMoney() then return ("%s: not enough gold (%s)"):format(name, price), false, remark, true end
     local label = (client.buyText or "Buy %d %s: %s"):format(quote.amount, name, price)
     if Times(current, quote) >= PRICEY then
         if agreed[current] ~= quote then label = "High price. " .. label end
-        return label, true, ("%.1f times your last scan's price.%s"):format(Times(current, quote), agreed[current] == quote and " Press again to buy." or ""), true
+        if remark ~= NO_SCAN then
+            remark = ("%.1f times your last scan's price.%s"):format(Times(current, quote),
+                agreed[current] == quote and " Press again to buy." or "")
+        end
     end
-    return label, true, message, true
+    return label, true, remark, true
 end
 
 -- For a button of one item: its text, whether it can be pressed, whether the price is high, how
 -- many it buys and what they cost.
 function Auction.ItemState(client, id)
     if (wants[id] or 0) == 0 or IsYours(id) or not MayBuy(client) then return end
+    local wait = ExternalWait(id)
+    if wait then return wait, false end
     if Blocked(id) then return "Check mail", false end
     if buying and buying.item == id then return "Buying", false end
     if not HasQuote(id) then return "...", false end
@@ -619,8 +717,10 @@ end
 
 -- For a button that buys one more: whether it can be pressed, the price if known, whether that is
 -- high, whether it was pressed once at a high price, whether there is none for sale,
--- and whether a previous purchase must be checked in the mail.
+-- whether a previous purchase is pending, and an optional countdown for an outside order.
 function Auction.OneState(client, id)
+    local wait = ExternalWait(id)
+    if wait then return false, nil, nil, nil, false, true, wait end
     if Blocked(id) then return false, nil, nil, nil, false, true end
     local offer = wants[id] and not IsYours(id) and MayBuy(client) and HasQuote(id) and quotes[id].one
     if not offer then return false, nil, nil, nil, HasQuote(id) end
@@ -638,6 +738,7 @@ function Auction.Press(client, key, id, one)
         return
     end
     id = id or current
+    if asking and asking ~= id then agreed[asking] = nil end
     -- Pages redraw on the frame after a change. A click before that saw an old price or amount
     -- for this item; the page's own refresh after the click shows the new one for the next press.
     -- Prices that came in for other items do not hold it up.
@@ -679,8 +780,19 @@ function Auction.Press(client, key, id, one)
             return
         end
     end
-    if Times(id, quote) >= PRICEY and agreed[id] ~= quote then
-        D.Event("info", "Auction", "AwaitingSecondClick")
+    if not quote.auction and ns.ExternalCommodityPending and ns.ExternalCommodityPending() then
+        agreed[id] = nil
+        return
+    end
+    local unpriced = not HasScanPrice(id)
+    if (unpriced or Times(id, quote) >= PRICEY) and agreed[id] ~= quote then
+        if unpriced then
+            D.Event("info", "Auction", "MissingPriceConfirmation", nil, gear[id] and gear[id].item or id)
+            message = NO_SCAN
+        else
+            D.Event("info", "Auction", "AwaitingSecondClick")
+        end
+        asking, askingKey, askingCurrent = id, key, current
         agreed[id] = quote
         return
     end
@@ -699,12 +811,12 @@ function Auction.Press(client, key, id, one)
         buying.confirmed = true -- there is no second step: it costs exactly this
         D.Count("Auction", "BidAttempts")
         D.Event("debug", "Auction", "BidAttemptID", span, buying.auction)
-        C_AuctionHouse.PlaceBid(buying.auction, buying.total)
+        OwnCall(C_AuctionHouse.PlaceBid, buying.auction, buying.total)
         D.Count("Auction", "BidReturns")
         D.Event("debug", "Auction", "BidReturned", span)
     else
         D.Count("Auction", "QuoteAttempts")
-        C_AuctionHouse.StartCommoditiesPurchase(id, buying.amount)
+        OwnCall(C_AuctionHouse.StartCommoditiesPurchase, id, buying.amount)
         D.Count("Auction", "QuoteReturns")
         D.Event("debug", "Auction", "QuoteReturned", span)
     end
@@ -719,6 +831,7 @@ function Auction.Skip(client, key)
 end
 
 function ns.OnAuctionQuote(total)
+    if ns.ExternalQuoteAnswered then ns.ExternalQuoteAnswered() end
     if not buying or buying.confirmed then
         D.Event("debug", "Auction", "UnmatchedQuote")
         return
@@ -731,14 +844,15 @@ function ns.OnAuctionQuote(total)
     D.Event("info", "Auction", "ConfirmationAttempt", span)
     D.Count("Auction", "ConfirmationAttempts")
     buying.confirmed, buying.at = true, GetTime()
-    C_AuctionHouse.ConfirmCommoditiesPurchase(buying.item, buying.amount)
+    OwnCall(C_AuctionHouse.ConfirmCommoditiesPurchase, buying.item, buying.amount)
     D.Count("Auction", "ConfirmationReturns")
     D.Event("debug", "Auction", "ConfirmationReturned", span)
     return span
 end
 
 function ns.OnAuctionUnavailable()
-    if buying and not buying.single then
+    if ns.ExternalQuoteAnswered then ns.ExternalQuoteAnswered() end
+    if buying and not buying.single and not buying.otherQuote then
         return CancelPurchase("Those auctions are gone. Checking again.", "QuoteUnavailable")
     end
     D.Event("debug", "Auction", "UnmatchedUnavailable")
@@ -752,10 +866,18 @@ function ns.OnAuctionBought()
         D.Event("info", "Auction", "PossibleLateCommoditySuccess")
         return
     end
+    if ns.ExternalBought then
+        local item, span = ns.ExternalBought()
+        if item then
+            Forget(item) -- what is for sale has changed
+            return span
+        end
+    end
     D.Event("debug", "Auction", "UnmatchedCommoditySuccess")
 end
 
 function ns.OnAuctionFailed()
+    if ns.ExternalFailed then ns.ExternalFailed() end
     if not buying or buying.single then
         pendingCommodity = nil
         D.Event("debug", "Auction", "UnmatchedCommodityFailure")
@@ -768,6 +890,14 @@ function ns.OnAuctionFailed()
 end
 
 function ns.OnSingleBought(auction)
+    if auction and ns.ExternalBidBought then
+        local item, span = ns.ExternalBidBought(auction)
+        if item then
+            gone[auction] = true
+            Forget(item)
+            return span
+        end
+    end
     if not auction then
         -- An anonymous response cannot distinguish a current bid from a late one.
         local ambiguous = false
@@ -786,6 +916,10 @@ function ns.OnSingleBought(auction)
         end
     end
     if not auction and buying and buying.single then
+        if ns.ExternalBidPossible and ns.ExternalBidPossible() then
+            D.Event("debug", "Auction", "AmbiguousBidSuccess")
+            return
+        end
         for id, order in pairs(uncertain) do
             if order.auction and Pending(id) then
                 D.Event("debug", "Auction", "AmbiguousBidSuccess")
@@ -882,6 +1016,7 @@ local handlers = {
     MAIL_SHOW = function()
         for _, order in pairs(uncertain) do order.mailVisited = true end
         for _, entry in pairs(refused) do entry.order.mailVisited = true end
+        if ns.ExternalMailVisited then ns.ExternalMailVisited() end
         ns.SetMailOpen(true)
     end,
     MAIL_INBOX_UPDATE = function() ns.ScanMail() end,

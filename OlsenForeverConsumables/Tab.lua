@@ -56,8 +56,13 @@ local function Stepper(row, sign, change)
 end
 
 -- The menu with all ranks of a row's item: level and price of each, and hovering shows the item.
+-- A choice here lasts until you close the auction house; your setting stays.
 local function OpenRanks(row, name)
     local ranks = ns.Ranks(name)
+    local saved = false -- the item your setting picks, false for the best one
+    for _, rank in ipairs(ranks) do
+        if rank.saved then saved = rank.item end
+    end
     local function IsSelected(item)
         for _, rank in ipairs(ranks) do
             if rank.picked then return rank.item == item end
@@ -65,23 +70,36 @@ local function OpenRanks(row, name)
         return not item
     end
     local function Select(item)
-        ns.Pick(name, item or nil)
+        -- Choosing what your setting says goes back to it. nil, false and an item differ here.
+        if item == saved then ns.PickForVisit(name, nil) else ns.PickForVisit(name, item) end
         ns.Refresh("RankChanged")
     end
     MenuUtil.CreateContextMenu(row, function(_, root)
-        root:CreateTitle(ranks.label .. " (price each, last scan)")
-        root:CreateRadio("Best one for sale", IsSelected, Select, false)
+        root:CreateTitle(ranks.label .. " for this visit (price each, last scan)")
+        root:CreateRadio("Best one for sale" .. (saved == false and " (your setting)" or ""), IsSelected, Select, false)
         for i = #ranks, 1, -1 do
             local rank = ranks[i]
-            local text = ("|T%s:14|t %s   |cffadadad%d%s|r   %s%s"):format(C_Item.GetItemIconByID(rank.item) or 134400,
+            local text = ("|T%s:14|t %s   |cffadadad%d%s|r   %s%s%s"):format(C_Item.GetItemIconByID(rank.item) or 134400,
                 ns.NAMES[rank.item], rank.level, rank.endgame and ", endgame" or "",
-                rank.price and UI.Coins(rank.price) or "never seen for sale", rank.current and " (now)" or "")
+                rank.price and UI.Coins(rank.price) or "never seen for sale", rank.current and " (now)" or "",
+                rank.saved and " (your setting)" or "")
             root:CreateRadio(text, IsSelected, Select, rank.item):SetTooltip(function(tooltip)
                 tooltip:SetItemByID(rank.item)
             end)
         end
     end)
 end
+
+-- What finished lookups say about an item, for ns.Recheck. A skipped item is left as it is.
+local market = {
+    empty = function(item)
+        return not Auction.IsSkipped(KEY, item) and Auction.ConfirmedEmpty(client, item)
+    end,
+    stocked = function(item)
+        local amount = select(4, Auction.ItemState(client, item))
+        return (amount or 0) > 0
+    end,
+}
 
 -- A click can ask for confirmation or start a purchase. Only Auction knows the result.
 local function Press(action, ...)
@@ -129,6 +147,14 @@ local function CreateRow(parent)
     row:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         GameTooltip:SetItemByID(self.item)
+        if self.entry.fallback then
+            GameTooltip:AddLine(("Fallback: no %s for sale, so this lower rank stands in until you close the auction house."
+                .. " What you have of the sold out ranks counts."):format(ns.NAMES[self.entry.fallback]),
+                WARN[1], WARN[2], WARN[3], true)
+        elseif self.entry.soldOut then
+            GameTooltip:AddLine("Sold out: no rank that can stand in was for sale. Buy all leaves it out. Click None to"
+                .. " look again.", LOW[1], LOW[2], LOW[3], true)
+        end
         if self.hasRanks then
             GameTooltip:AddLine("Right-click to choose a rank", UI.ACCENT[1], UI.ACCENT[2], UI.ACCENT[3])
         end
@@ -158,8 +184,8 @@ local function FillOne(row, entry)
     row.plus:SetShown(editing)
     row.minus:SetShown(editing)
     row.one:SetShown(not editing)
-    local usable, price, high, agreed, none, pending = Auction.OneState(client, entry.item)
-    if pending then row.one:Fill("Check mail", "", false) return end
+    local usable, price, high, agreed, none, pending, wait = Auction.OneState(client, entry.item)
+    if pending then row.one:Fill(wait or "Check mail", "", false) return end
     row.one:Fill(agreed and "Sure?" or "Buy 1", price and UI.Coins(price) or none and "None" or "...", usable, high)
 end
 
@@ -205,8 +231,9 @@ local function FillRow(row, entry)
     end
     FillCount(row, entry)
     row.hasRanks = entry.chain ~= nil and ns.HasRanks(entry.chain)
-    row.rank:SetText(entry.picked and "Chosen" or row.hasRanks and not entry.level and "Highest" or "")
-    Paint(row.rank, entry.picked and WARN or UI.SOFT)
+    row.rank:SetText(entry.soldOut and "Sold out" or entry.fallback and "Fallback" or entry.picked and "Chosen"
+        or row.hasRanks and not entry.level and "Highest" or "")
+    Paint(row.rank, entry.soldOut and LOW or (entry.fallback or entry.picked) and WARN or UI.SOFT)
 end
 
 -- A line for a bracket further ahead: its levels, how many items and what they cost. Hovering
@@ -377,8 +404,12 @@ function ns.BuildPage(frame)
         changes:RegisterEvent(event)
     end
     changes:RegisterEvent("GET_ITEM_INFO_RECEIVED")
+    changes:RegisterEvent("AUCTION_HOUSE_CLOSED") -- leaving the page keeps the visit's choices
     changes:SetScript("OnEvent", function(_, event, item, success)
-        if event == "GET_ITEM_INFO_RECEIVED" then
+        if event == "AUCTION_HOUSE_CLOSED" then
+            ns.ClearVisit()
+            expires = nil
+        elseif event == "GET_ITEM_INFO_RECEIVED" then
             -- A burst of item data can replace fallback stack sizes and icons.
             -- Replan once on the next refresh, never once per loaded item.
             if success and ns.NAMES[item] then expires = nil end
@@ -441,12 +472,13 @@ function ns.Refresh(trigger)
     local refresh = D.Begin("Consumables", REFRESH[view])
     D.Event("debug", "Consumables", trigger or "Settings", refresh)
     D.Count("Consumables", trigger or "Settings")
-    local reuse = PRICES_ONLY[trigger] and expires and GetTime() < expires
+    -- A lookup that found none, or found a given up item again, changes the rows too.
+    local reuse = PRICES_ONLY[trigger] and expires and GetTime() < expires and not ns.Recheck(now, market)
     if reuse then
         D.Count("Consumables", "PlanReuses")
     else
         local plan = D.Begin("Consumables", "Plan")
-        now, side, all = ns.Lists(view, open)
+        now, side, all = ns.Lists(view, open, market)
         -- Bound staleness when item data or scan prices change silently.
         expires = GetTime() + 10
         D.Finish(plan, "Done")
@@ -468,7 +500,11 @@ function ns.Refresh(trigger)
     end
 
     local label, usable, remark, canSkip = Auction.State(client, KEY)
-    page.buy.label:SetText(label or "You have everything you need now")
+    local soldOut = 0
+    for _, row in ipairs(now.items) do
+        if row.soldOut and row.short > 0 then soldOut = soldOut + 1 end
+    end
+    page.buy.label:SetText(label or soldOut > 0 and "The rest is sold out" or "You have everything you need now")
     page.buy:SetEnabled(usable == true)
     page.buy.label:SetAlpha(usable and 1 or 0.5)
     page.skip:SetShown(canSkip == true)
@@ -476,9 +512,12 @@ function ns.Refresh(trigger)
     local missing, cost = Auction.Left(KEY, all, true)
     local lines = {}
     if remark then tinsert(lines, remark) end
+    local counts = {}
     if missing > 0 then
-        tinsert(lines, ("%d left%s"):format(missing, cost > 0 and ", about " .. UI.Coins(cost >= 100 and cost - cost % 100 or cost) or ""))
+        tinsert(counts, ("%d left%s"):format(missing, cost > 0 and ", about " .. UI.Coins(cost >= 100 and cost - cost % 100 or cost) or ""))
     end
+    if soldOut > 0 then tinsert(counts, soldOut .. " sold out") end
+    if #counts > 0 then tinsert(lines, table.concat(counts, ", ")) end
     page.note:SetText(table.concat(lines, "\n"))
     D.Finish(render, "Done")
     D.Finish(refresh, "Done")

@@ -17,6 +17,12 @@ Under **General**, **Guide arrow button** adds a button to the atrocityEssential
 
 ## Auction purchases
 
+Check the price shown before buying. If the addon has no scan price to compare against, or the price is at least 1.5 times the last scan, the first click asks you to confirm. Press again to buy. A different listing, quantity or price requires a fresh confirmation.
+
+When you buy through Auctionator or the game's auction window, Olsen Forever can count tracked purchases as incoming mail. This covers commodity orders with an unambiguous confirmation and individual non-stacking buyouts when the game exposes the item, price and matching auction ID. Ordinary bids do not count. If the details are missing, orders overlap or the auction house closes before the reply, check your mailbox before buying more.
+
+**Wait** on a commodity button shows the remaining time on another order. A price request can hold the button for up to eight seconds. A submitted order normally clears when the result arrives. If confirmations overlap, the addon waits two minutes from the last ambiguous confirmation. Checking mail updates your counts but does not end this wait.
+
 Consumables, Enchants and Gear share one purchase at a time. If the auction house closes or gives no answer for eight seconds after submission, **Check mail** means the outcome is uncertain. Check your mailbox before trying again. The addon never retries a purchase on its own.
 
 The same item is blocked for up to two minutes in this UI session. A late bid receipt with the exact auction ID can confirm it. If you have already visited the mailbox, the inbox handles ownership to avoid double counting. Commodity receipts have no order ID, so other commodity purchases also wait for a response or the two-minute limit. A late anonymous response alone never adds items to your mail count. If the auction house shows an error during a bid, the offer is dropped at once so you can buy another. A bid that was refused but still goes through within the two minutes, with the same auction ID, is counted like a late receipt. Reloading clears temporary guards.
@@ -91,5 +97,6 @@ git clone https://github.com/nicolaiolsen/OlsenForever.git
 - `Window.lua`: the window, tabs, on/off switches and minimap icon
 - `Mail.lua`: the items the modules buy, and how many wait in the mailbox
 - `Auction.lua`: buying from the auction house, one module at a time
+- `ExternalPurchases.lua`: recognising confirmed purchases made outside the suite
 - `AuctionTab.lua`, `AuctionTab.xml`: the Olsen Forever tab in the auction house. A module adds a page to it with `OlsenForever.AddAuctionPage`
 - `GuideArrow.lua`: a button on the RestedXP window of atrocityEssentials that shows or hides the waypoint arrow, and the words under it on right-click. It hooks into both addons and changes neither

@@ -155,6 +155,8 @@ C_AuctionHouse = {
     GetItemSearchResultInfo = function(_, i) return listing[i] end,
     PlaceBid = function(id, price) bids[#bids + 1] = { id, price } end,
 }
+-- Every item has a scan price far above its offers, so one click buys.
+Auctionator = { API = { v1 = { GetAuctionPriceByItemID = function() return 100000 end } } }
 local ns = {
     itemNames = { [A_] = "Food", [B_] = "Drink", [C_] = "Elixir", [D_] = "Oil" },
     Coins = tostring,

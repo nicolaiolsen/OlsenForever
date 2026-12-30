@@ -69,6 +69,39 @@ local function Covered(name)
     return false
 end
 
+---------------------------------------------------------------- This visit
+
+-- What lasts until you close the auction house, not only until you leave the page:
+--   picks[type] = the rank for this visit, false = the best one
+--   amounts[item], batch[item] = your own numbers
+--   soldOut[item] = a finished lookup found none, so the automatic choice moves down
+--   reported[item] = what was last recorded about its row
+local visit
+
+local function NewVisit()
+    visit = { picks = {}, amounts = {}, batch = {}, soldOut = {}, exhausted = {}, reported = {} }
+end
+NewVisit()
+
+function ns.ClearVisit()
+    local cleared = 0
+    for _, store in ipairs({ visit.picks, visit.amounts, visit.batch }) do
+        for _ in pairs(store) do cleared = cleared + 1 end
+    end
+    NewVisit()
+    if cleared > 0 then D.Event("info", "Consumables", "TemporaryOverridesCleared", nil, cleared) end
+end
+
+function ns.ResetAmounts()
+    wipe(visit.amounts)
+    wipe(visit.batch)
+end
+
+function ns.ResetPicks()
+    wipe(ns.char.picks)
+    wipe(visit.picks)
+end
+
 ---------------------------------------------------------------- Your choices
 
 -- The focuses your class can choose from; one means there is no choice.
@@ -150,10 +183,11 @@ end
 
 -- Changes how many of a row's item to keep, or in Endgame how many one click buys.
 function ns.ChangeAmount(row, change)
-    local store, least = ns.char.amounts, 0
-    if row.batch then store, least = ns.char.batch, 1 end
+    local store, least = visit.amounts, 0
+    if row.batch then store, least = visit.batch, 1 end
     local amount = math.min(math.max(row.need + change, least), Stack(row.item))
-    store[row.item] = amount ~= row.auto and amount or nil
+    -- A fallback row keeps even the estimate, or it would take the sold out rank's number again.
+    store[row.item] = (amount ~= row.auto or row.fallback) and amount or nil
 end
 
 ---------------------------------------------------------------- The lists
@@ -168,18 +202,31 @@ local function Prices()
     end
 end
 
--- Which rank of a chain you picked, or nil for the best one. Both kinds of weapon stones share
+-- Where a picked item is in a chain, or nil for the best one. Both kinds of weapon stones share
 -- the pick, by level.
-local function PickIndex(name, chain)
-    local pick = ns.char.picks[name]
+local function PickIndex(name, chain, pick)
     for i, entry in ipairs(pick and chain or {}) do
         if entry[1] == pick or entry[2] == ns.LEVEL_OF[pick] and name == "stone" then return i end
     end
 end
 
--- Picks a rank, nil for the best one.
+-- The pick in use: this visit's if you made one, else your setting.
+local function PickFor(name)
+    local pick = visit.picks[name]
+    if pick == nil then pick = ns.char.picks[name] end
+    return pick or nil
+end
+
+-- Your setting for a type, nil for the best one. It also replaces this visit's pick.
 function ns.Pick(name, item)
     ns.char.picks[name] = item
+    visit.picks[name] = nil
+end
+
+-- A rank until you close the auction house: an item, false for the best one, or nil to go back
+-- to your setting.
+function ns.PickForVisit(name, item)
+    visit.picks[name] = item
 end
 
 -- Whether the best rank can be this one: basic, and seen for sale (if any rank ever was).
@@ -194,6 +241,9 @@ end
 -- untilLevel is when the next rank takes over. Coming rows with a tag are not going to be used
 -- by themselves: endgame ranks, those never for sale, and those above the one you picked.
 -- `stone` is the stone chain to use for "stone", and weapons how many weapons the rows are for.
+-- An automatic choice on your list that is sold out this visit moves down to the next basic
+-- rank, seen for sale or not (row.fallback is the rank it replaces). With none left the row
+-- stays and says so (row.soldOut). A rank you picked is never replaced.
 local function Look(name, level, price, coming, stone, weapons)
     local chain, use, choice = stone and ns.CHAINS[stone] or Chain(name), Listed(name) or {}, Choices()[name]
     local onList, from, to = choice, 1, MAX_LEVEL
@@ -201,7 +251,7 @@ local function Look(name, level, price, coming, stone, weapons)
         onList, from = use[1] ~= nil and not Covered(name), use.from or 1
         if level > (use.to or MAX_LEVEL) then onList = false else to = use.to or MAX_LEVEL end
     end
-    local suggested, pick = Suggests(chain, price), PickIndex(name, chain)
+    local suggested, pick = Suggests(chain, price), PickIndex(name, chain, PickFor(name))
     local last = pick or #chain -- ranks after it are not used
     local index, fallback
     for i = 1, last do
@@ -212,10 +262,45 @@ local function Look(name, level, price, coming, stone, weapons)
     end
     index = index or fallback
 
+    local preferred, covers, soldOut
+    if index and index ~= pick and onList and chain[index][2] >= from and visit.soldOut[chain[index][1]] then
+        local lower
+        for i = index - 1, 1, -1 do
+            local entry = chain[i]
+            if not entry[4] and entry[2] <= level and entry[2] >= from and not visit.soldOut[entry[1]] then
+                lower = i
+                break
+            end
+        end
+        if lower then
+            preferred, covers = chain[index][1], {}
+            for i = index, lower + 1, -1 do
+                if visit.soldOut[chain[i][1]] then tinsert(covers, chain[i][1]) end
+            end
+            index = lower
+        else
+            soldOut = true
+            visit.exhausted[chain[index][1]] = true
+        end
+    end
+    -- When the top rank comes back, keep counting partially bought substitutes this visit.
+    if index and index ~= pick and not preferred and visit.exhausted[chain[index][1]] then
+        covers = {}
+        for i = index - 1, 1, -1 do
+            local entry = chain[i]
+            if not entry[4] and entry[2] >= from and visit.soldOut[entry[1]] then
+                tinsert(covers, entry[1])
+            end
+        end
+    end
+
     local function Row(i)
         local ends = to < MAX_LEVEL and to + 1 or MAX_LEVEL
         for j = i + 1, last do
-            if j == pick or suggested(chain[j]) then ends = math.min(ends, math.max(chain[j][2], chain[i][2])) end
+            -- A sold out rank does not cut short what stands in for it.
+            if (j == pick or suggested(chain[j])) and not (preferred and visit.soldOut[chain[j][1]]) then
+                ends = math.min(ends, math.max(chain[j][2], chain[i][2]))
+            end
         end
         return { item = chain[i][1], untilLevel = ends, chain = name, picked = i == pick, weapons = weapons }
     end
@@ -231,6 +316,8 @@ local function Look(name, level, price, coming, stone, weapons)
     local look = { name = name, chain = chain, suits = use[1] ~= nil, coming = {} }
     if index then
         look.current = Row(index)
+        look.current.automatic = index ~= pick
+        look.current.fallback, look.current.covers, look.current.soldOut = preferred, covers, soldOut
         if onList and (index == pick and level or chain[index][2]) >= from then look.best = look.current end
     end
     if not coming or not onList then return look end
@@ -319,15 +406,16 @@ function ns.HasRanks(name)
     return #Chain(name) > 1
 end
 
--- All ranks of a type: { item, level, endgame, price, current, picked }. `current` is the one in
--- use at your level.
+-- All ranks of a type: { item, level, endgame, price, current, picked, saved }. `current` is the
+-- one in use at your level, `picked` the pick in use and `saved` the one in your settings.
 function ns.Ranks(name)
     local chain, price = Chain(name), Prices()
     local ranks = { label = chain.label }
-    local current, pick = Look(name, UnitLevel("player"), price).current, PickIndex(name, chain)
+    local current = Look(name, UnitLevel("player"), price).current
+    local pick, saved = PickIndex(name, chain, PickFor(name)), PickIndex(name, chain, ns.char.picks[name])
     for i, entry in ipairs(chain) do
         tinsert(ranks, { item = entry[1], level = entry[2], endgame = entry[4] == true, price = price(entry[1]),
-            current = current ~= nil and current.item == entry[1], picked = i == pick })
+            current = current ~= nil and current.item == entry[1], picked = i == pick, saved = i == saved })
     end
     return ranks
 end
@@ -456,9 +544,20 @@ local function Count(row, level, extra)
     local item = row.item
     row.extra, row.one = extra, true
     row.auto = row.batch and 1 or Estimate(item, level, row.untilLevel, row.weapons)
-    row.need = math.min((row.batch and ns.char.batch or ns.char.amounts)[item] or row.auto, Stack(item))
+    local store = row.batch and visit.batch or visit.amounts
+    local own = store[item]
     D.Count("Consumables", "ItemCountCalls")
     row.bags, row.mail = C_Item.GetItemCount(item) or 0, OlsenForever.Mail.Amount(item)
+    -- What you already have of the sold out ranks counts, so only the rest is bought.
+    for i = row.covers and #row.covers or 0, 1, -1 do
+        local higher = row.covers[i]
+        -- Carry the nearest substitute's target through successive empty searches.
+        own = own or store[higher]
+        D.Count("Consumables", "ItemCountCalls")
+        row.bags = row.bags + (C_Item.GetItemCount(higher) or 0)
+        row.mail = row.mail + OlsenForever.Mail.Amount(higher)
+    end
+    row.need = math.min(own or row.auto, Stack(item))
     row.short = row.batch and row.need or math.max(row.need - row.bags - row.mail, 0)
 end
 
@@ -472,19 +571,77 @@ local function SumUp(sum, level, price)
     end
 end
 
+---------------------------------------------------------------- Sold out
+
+-- Marks what the auction house turned out to have none of, and unmarks a given up rank that a
+-- new lookup found. market.empty(item) and market.stocked(item) answer from finished lookups.
+-- Returns whether anything changed, so that the plan has to be made again.
+function ns.Recheck(now, market)
+    local changed = false
+    for _, item in ipairs(now.watch) do
+        if not visit.soldOut[item] and market.empty(item) then
+            visit.soldOut[item], changed = true, true
+        end
+    end
+    for _, item in ipairs(now.gaveUp) do
+        if visit.soldOut[item] and market.stocked(item) then
+            visit.soldOut[item], visit.reported[item], changed = nil, nil, true
+        end
+    end
+    return changed
+end
+
+-- Notes on `now` what Recheck looks at: the automatic choices you are short of, which can move
+-- down, and the rows with nothing left to move down to.
+local function Watch(looks, now)
+    local short = {}
+    now.watch, now.gaveUp = {}, {}
+    for _, row in ipairs(now.items) do
+        if row.short > 0 then short[row.item] = true end
+        if row.soldOut then tinsert(now.gaveUp, row.item) end
+    end
+    for _, look in ipairs(looks) do
+        local best = look.best
+        if best and best.automatic and not best.soldOut and short[best.item] then tinsert(now.watch, best.item) end
+    end
+end
+
+-- Records each replaced or given up row once, not on every plan.
+local function Report(now)
+    for _, row in ipairs(now.items) do
+        local state = row.soldOut and "RanksExhausted" or row.fallback and "RankFallback"
+        if state and visit.reported[row.item] ~= state then
+            visit.reported[row.item] = state
+            D.Event("info", "Consumables", state, nil, row.item)
+        end
+    end
+end
+
+---------------------------------------------------------------- The page's lists
+
 -- What to have now, the groups for the right side, and all rows in the order to buy and price
 -- them. `view` is "coming", "endgame" or "other". `open` has the later brackets that are
--- unfolded; only their items need a price.
-function ns.Lists(view, open)
+-- unfolded; only their items need a price. With `market` (see ns.Recheck), sold out ranks are
+-- replaced before the lists are returned.
+function ns.Lists(view, open, market)
     local level, price = UnitLevel("player"), Prices()
     local coming = view == "coming"
-    local looks = LookAtAll(level, price, coming)
-    local side, all = ns.Groups(level, looks, not coming), {}
-    local now = tremove(side, 1)
+    local looks, side, now
+    repeat
+        looks = LookAtAll(level, price, coming)
+        side = ns.Groups(level, looks, not coming)
+        now = tremove(side, 1)
+        for _, row in ipairs(now.items) do
+            Count(row, level)
+            if row.soldOut then row.extra = true end -- Buy all passes a row with nothing to buy
+        end
+        Watch(looks, now)
+    until not (market and ns.Recheck(now, market))
+    Report(now)
+    local all = {}
     if view == "endgame" then side = ns.Endgame(level, looks)
     elseif view == "other" then side = ns.Other(level, looks, now) end
     for _, row in ipairs(now.items) do
-        Count(row, level)
         if row.short > 0 then row.estimatePrice = price(row.item) end
         tinsert(all, row)
     end

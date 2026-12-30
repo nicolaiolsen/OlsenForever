@@ -158,6 +158,8 @@ C_AuctionHouse.StartCommoditiesPurchase = function(id, n) assert(id == 900003 an
 C_AuctionHouse.ConfirmCommoditiesPurchase = function(id, n) paid = id assert(n == 2) end
 OlsenForever.Mail.Add = function(id, n) assert(id == paid and n == 2) end
 A.Press(client, "test", 900003)
+assert(not A.Busy(), "without a scan price the first press only asks")
+A.Press(client, "test", 900003)
 change(900004)
 assert(A.Busy() and sent[#sent] == 900003)
 core.OnAuctionQuote(4)

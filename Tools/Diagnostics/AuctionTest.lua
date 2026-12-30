@@ -35,6 +35,9 @@ C_AuctionHouse = {
     PlaceBid = function() bids = bids + 1 end,
 }
 local ns = { itemNames = { [10] = "Food", [20] = "Drink" }, SetMailOpen = noop, Coins = tostring }
+-- A scan price far above every offer: one click buys, as long as there is a scan price at all.
+local ordinary = { API = { v1 = { GetAuctionPriceByItemID = function() return 100000 end } } }
+Auctionator = ordinary
 assert(loadfile("OlsenForever/Auction.lua"))("OlsenForever", ns)
 local A = OlsenForever.Auction
 local client = { name = "Test" }
@@ -219,7 +222,7 @@ assert(#placed == 3 and not A.Busy() and grouped == 1)
 oilSearch(0)
 assert(events.EmptySearch and select(5, A.OneState(client, oil)))
 -- A bid the game refused can still have gone through. A second engine, so that nothing above leaks in.
-Auctionator = nil
+Auctionator = ordinary
 local values = {}
 OlsenForever.Diagnostics.Begin = function() end
 OlsenForever.Diagnostics.Event = function(_, _, name, _, value) events[name], values[name] = true, value end
@@ -323,4 +326,175 @@ assert(sorted(55, nil, { isCommodity = true }) == 0 and not events.AwaitingItemD
 assert(sorted(56, nil, nil) == nil and events.AwaitingItemData, "nothing known: wait for item data")
 C_AuctionHouse.GetItemKeyInfo = nil
 assert(sorted(57, 1, nil) == 4, "a game without the call falls back to the stack size")
+
+-- Without a positive scan price every purchase takes a second press. A third engine.
+local NO_SCAN = "No scan price. Press again to buy."
+local scanned -- what the last scan says, for every item
+Auctionator = { API = { v1 = { GetAuctionPriceByItemID = function() return scanned end } } }
+local marked
+OlsenForever.Diagnostics.Begin = function() end
+OlsenForever.Diagnostics.Event = function(_, _, name, _, value)
+    events[name] = true
+    if name == "MissingPriceConfirmation" then marked = value end
+end
+local ore, vial = 61, 62 -- a commodity and a single item
+local rows, listed, started, placed3 = {}, {}, {}, {}
+local fullRows, fullListed = true, true
+stack = 20
+C_AuctionHouse.GetItemKeyInfo = function(key) return { isCommodity = key.itemID == ore } end
+C_AuctionHouse.SendSearchQuery = noop
+C_AuctionHouse.GetNumCommoditySearchResults = function() return #rows end
+C_AuctionHouse.GetCommoditySearchResultInfo = function(_, i) return rows[i] or nil end
+C_AuctionHouse.HasFullCommoditySearchResults = function() return fullRows end
+C_AuctionHouse.StartCommoditiesPurchase = function(id, n) started[#started + 1] = { id, n } end
+C_AuctionHouse.GetNumItemSearchResults = function() return #listed end
+C_AuctionHouse.GetItemSearchResultInfo = function(_, i) return listed[i] or nil end
+C_AuctionHouse.HasFullItemSearchResults = function() return fullListed end
+C_AuctionHouse.PlaceBid = function(id, price) placed3[#placed3 + 1] = { id, price } end
+local ns3 = { itemNames = { [ore] = "Ore", [vial] = "Vial" }, SetMailOpen = noop, Coins = tostring }
+assert(loadfile("OlsenForever/Auction.lua"))("OlsenForever", ns3)
+local A3, client3 = OlsenForever.Auction, { name = "Third", buyText = "Buy all: %d %s, %s" }
+local function open3()
+    ns3.SetAuctionOpen(false)
+    ns3.SetAuctionOpen(true)
+    A3.Claim(client3)
+end
+local function list3(id, short) A3.Update(client3, "third", { { item = id, short = short, one = true } }, true) end
+local function searchOre(short)
+    list3(ore, short)
+    ns3.OnAuctionResults(ore)
+end
+
+open3()
+rows = { { quantity = 10, unitPrice = 7 } }
+searchOre(5)
+A3.Press(client3, "third", ore)
+list3(vial, 1)
+assert(select(3, A3.State(client3, "third")) == nil, "no stale warning on another item")
+list3(ore, 5)
+A3.Press(client3, "third", ore)
+assert(#started == 0, "returning to an item requires a fresh confirmation")
+
+for _, none in ipairs({ false, 0 }) do -- no price at all, and a price of nothing
+    scanned = none or nil
+    open3()
+    rows = { { quantity = 10, unitPrice = 7 } }
+    searchOre(5)
+    events.MissingPriceConfirmation, marked = nil, nil
+    local before = #started
+    A3.Press(client3, "third", ore) -- Buy all
+    assert(#started == before and not A3.Busy() and events.MissingPriceConfirmation and marked == ore,
+        "the first press only asks")
+    local label, usable, remark = A3.State(client3, "third")
+    assert(usable and remark == NO_SCAN and label == "Buy all: 5 Ore, 35", "the actual price stays in view")
+    local text, _, high, amount, total = A3.ItemState(client3, ore)
+    assert(text == "Sure?" and not high and amount == 5 and total == 35)
+    A3.Press(client3, "third", ore)
+    assert(#started == before + 1 and started[#started][2] == 5 and A3.Busy(), "the second press buys")
+    ns3.OnAuctionFailed()
+end
+
+-- A change of price or amount since the first press asks again.
+scanned = nil
+open3()
+rows = { { quantity = 10, unitPrice = 7 } }
+searchOre(5)
+local bought = #started
+A3.Press(client3, "third", ore)
+now = now + 9
+A3.CheckItem(client3, ore) -- forgets the quote, and what was agreed with it
+ns3.OnAuctionResults(ore)
+A3.Press(client3, "third", ore)
+assert(#started == bought, "a quote looked up afresh is asked about again")
+now = now + 9
+searchOre(6) -- the list now wants one more
+assert(select(3, A3.State(client3, "third")) == nil, "the message goes with what was asked about")
+A3.Press(client3, "third", ore)
+assert(#started == bought, "another amount is asked about again")
+now = now + 9
+rows = { { quantity = 6, unitPrice = 8 } }
+searchOre(7) -- the same six, dearer
+A3.Press(client3, "third", ore)
+assert(#started == bought, "another price is asked about again")
+now = now + 9
+searchOre(8) -- the same six at the same price
+A3.Press(client3, "third", ore)
+assert(#started == bought, "a changed target resets confirmation even with limited supply")
+A3.Press(client3, "third", ore)
+assert(#started == bought + 1, "a second press with the same target buys")
+ns3.OnAuctionFailed()
+
+-- Buy 1 of a single item, and another listing at the same price.
+stack = 1
+listed = { { auctionID = 3001, quantity = 1, buyoutAmount = 500 } }
+local function searchVial()
+    list3(vial, 0)
+    ns3.OnSingleResults({ itemID = vial })
+end
+searchVial()
+A3.Press(client3, "third", vial, true)
+assert(#placed3 == 0 and select(4, A3.OneState(client3, vial)) and select(2, A3.OneState(client3, vial)) == 500)
+listed[1].auctionID = 3002
+A3.Press(client3, "third", vial, true) -- the listing is gone
+assert(#placed3 == 0)
+searchVial()
+A3.Press(client3, "third", vial, true)
+assert(#placed3 == 0, "the new listing is asked about again")
+A3.Press(client3, "third", vial, true)
+assert(#placed3 == 1 and placed3[1][1] == 3002 and placed3[1][2] == 500)
+ns3.OnSingleBought(3002)
+
+-- ConfirmedEmpty: only a complete search, just answered, that found nothing to buy.
+stack, scanned = 20, 100
+local function commodity(list, complete, short)
+    open3()
+    rows, fullRows = list, complete
+    searchOre(short or 5)
+    return A3.ConfirmedEmpty(client3, ore)
+end
+assert(commodity({}, true), "a complete search with no rows")
+assert(commodity({}, true, 0), "also when only the price of one was wanted")
+assert(commodity({ { quantity = 3, unitPrice = 7, numOwnerItems = 3 } }, true), "only your own")
+assert(not commodity({}, false), "partial")
+assert(not commodity({ false }, true), "a row the game could not give")
+assert(not commodity({ { quantity = 3, unitPrice = 7 } }, true), "something for sale")
+assert(not commodity({ { quantity = 3, unitPrice = 7 } }, true, 0), "something for sale at one")
+assert(commodity({}, true))
+assert(not A3.ConfirmedEmpty({ name = "Other" }, ore) and A3.ConfirmedEmpty(client3, ore), "another has the house")
+assert(not A3.ConfirmedEmpty(client3, vial), "never searched")
+list3(vial, 0)
+assert(A3.ConfirmedEmpty(client3, ore), "it stands while the list moves on")
+now = now + 181
+assert(not A3.ConfirmedEmpty(client3, ore), "old")
+assert(commodity({}, true))
+A3.CheckItem(client3, ore)
+assert(not A3.ConfirmedEmpty(client3, ore), "pending")
+now = now + 9
+assert(not A3.ConfirmedEmpty(client3, ore), "unanswered")
+open3()
+list3(ore, 5)
+now = now + 9
+rows, fullRows = {}, true
+ns3.OnAuctionResults(ore)
+assert(not A3.ConfirmedEmpty(client3, ore), "an answer past the wait does not count")
+assert(commodity({}, true))
+ns3.SetAuctionOpen(false)
+assert(not A3.ConfirmedEmpty(client3, ore), "closed")
+
+stack = 1
+local function single(list, complete)
+    open3()
+    listed, fullListed = list, complete
+    searchVial()
+    return A3.ConfirmedEmpty(client3, vial)
+end
+assert(single({}, true), "a complete search with no listings")
+assert(single({ { auctionID = 3101, quantity = 1, buyoutAmount = 5, containsOwnerItem = true },
+    { auctionID = 3102, quantity = 1 } }, true), "only your own, and bids without a buyout")
+assert(not single({}, false), "partial")
+assert(not single({ false }, true), "a row the game could not give")
+assert(not single({ { quantity = 1, buyoutAmount = 5 } }, true), "a listing without its ID")
+assert(not single({ { auctionID = 3002, quantity = 1, buyoutAmount = 500 },
+    { auctionID = 3103, quantity = 1 } }, true), "a listing you already bought may be an old answer")
+assert(not single({ { auctionID = 3104, quantity = 1, buyoutAmount = 5 } }, true), "something for sale")
 return "Auction checks passed"

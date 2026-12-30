@@ -29,6 +29,16 @@ Unanswered submissions record `UncertainOnTimeout` or `UncertainOnReset`. An exa
 
 Auction attempts are counted before calling the game API and returns after the call completes. Only a separate confirmation indicates success. At debug level, the analyser compares auction IDs from unmatched bid confirmations with earlier attempts in the same session. A candidate is a lead to investigate. It never changes ownership or triggers a purchase. The game follows a commodity purchase with a completion event that has no auction ID. It is recorded as `PurchaseCompletedWithoutID`, not as an unmatched bid.
 
+### Checking purchases and rank changes
+
+Record Auction, Consumables and Mail together. Use Trace with profiling on. For a purchase, follow the click into `AuctionWait.Purchase`. A `MissingPriceConfirmation` means the addon needs another click before submitting the order. The quote and confirmation calls returning still leave the outcome unknown. Look for the success event and a single `Mail.PurchaseExpected` for the item.
+
+For an external purchase, follow the `ExternalPurchase` span for a commodity or `ExternalBid` for an individual buyout. Look for `ExternalPurchaseMatched` and check that the next refresh subtracts the incoming quantity. `ExternalPurchaseIgnored` marks an order left for mailbox reconciliation. `ExternalPurchaseTimeout` means the eight-second window had elapsed when the addon checked the order. There is no polling timer.
+
+`QuoteReplaced` means an outside request displaced our unconfirmed commodity quote. If two submitted orders overlap, `AmbiguousCommodity` ends our purchase without crediting it. Check the mailbox for purchases the addon could not verify. A caller using a function reference saved before the hooks loaded can bypass observation entirely.
+
+In Consumables, `RankFallback` marks a change after an empty live result. `RanksExhausted` means no eligible alternative remains. Compare selection passes and search attempts against the number of rank changes. A delayed or partial result must leave the current rank in place. Check that temporary choices survive page switches and reset on auction house close (`TemporaryOverridesCleared`). Use a recording that includes login to check `PreferenceMigration` on upgrade.
+
 ### Instrumenting a module
 
 Use `local D = OlsenForever.Diagnostics`. Pass fixed module and operation names made of letters, digits and underscores. Warnings and errors are recorded whatever the module filter, so they need no special case. Reserve the module suffix `Wait` for the recorder. Never pass player data, messages or raw event arguments.
@@ -43,7 +53,7 @@ Use `local D = OlsenForever.Diagnostics`. Pass fixed module and operation names 
 
 ### Tests
 
-The checks in `Tools/Diagnostics` run with Lua 5.1 from the AddOns folder, with mocks in place of the game. Each file is one fresh run: `AuctionTest`, `AuctionDispatchTest`, `ConsumablesTest`, `EnchantsTest`, `GearMailTest`, `HistoryTest`, `MailTest`, `PageBatchTest`, `SnackBarTest` and `DiagnosticsTest`. Every one returns a line of text when it passes and raises an error when it does not.
+Run each `Tools/Diagnostics/*Test.lua` file in a fresh Lua 5.1 interpreter from the AddOns folder. The tests use mocks in place of the game. Each returns a line of text on success and raises an error on failure. `ConsumablesVisitTest` covers rank fallback, visit changes and migration. `ExternalPurchasesTest` exercises the purchase hooks with the shared auction and mail code.
 
 ## Releases
 

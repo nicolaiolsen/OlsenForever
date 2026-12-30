@@ -157,6 +157,8 @@ local function PressBuy()
     EndFrame()
     for _, click in ipairs(prices) do click() end
     buyAll()
+    assert(starts == 0, "changing materials does not carry over a no-scan confirmation")
+    buyAll()
 end
 local function Tracked(step, given)
     E.char.pin, E.char.view = "crusader", "crusader"
