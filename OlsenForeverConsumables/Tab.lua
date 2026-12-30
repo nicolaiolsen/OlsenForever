@@ -88,7 +88,7 @@ local function Press(action, ...)
     local span = D.Begin("Consumables", action)
     Auction.Press(client, KEY, ...)
     ns.Refresh("BuyClick")
-    D.Finish(span, "handled")
+    D.Finish(span, "Done")
 end
 
 local function CreateRow(parent)
@@ -410,7 +410,10 @@ function ns.BuildPage(frame)
         if pending then
             ns.Refresh(pending)
         elseif self.wait >= 0.5 then
+            -- Timer refreshes trace one Tick, not their whole tree.
+            local tick = D.Begin("Consumables", "Tick", nil, "tick")
             ns.Refresh("Timer")
+            D.Finish(tick)
         end
     end)
 end
@@ -446,11 +449,11 @@ function ns.Refresh(trigger)
         now, side, all = ns.Lists(view, open)
         -- Bound staleness when item data or scan prices change silently.
         expires = GetTime() + 10
-        D.Finish(plan, "ok")
+        D.Finish(plan, "Done")
     end
     local auction = D.Begin("Consumables", "AuctionUpdate")
     Auction.Update(client, KEY, all, true)
-    D.Finish(auction, "ok")
+    D.Finish(auction, "Done")
     local render = D.Begin("Consumables", "Render")
     if reuse then
         left:RefreshPrices()
@@ -477,6 +480,6 @@ function ns.Refresh(trigger)
         tinsert(lines, ("%d left%s"):format(missing, cost > 0 and ", about " .. UI.Coins(cost >= 100 and cost - cost % 100 or cost) or ""))
     end
     page.note:SetText(table.concat(lines, "\n"))
-    D.Finish(render, "ok")
-    D.Finish(refresh, "ok")
+    D.Finish(render, "Done")
+    D.Finish(refresh, "Done")
 end

@@ -218,4 +218,109 @@ A.Press(client, "test", oil, true)
 assert(#placed == 3 and not A.Busy() and grouped == 1)
 oilSearch(0)
 assert(events.EmptySearch and select(5, A.OneState(client, oil)))
+-- A bid the game refused can still have gone through. A second engine, so that nothing above leaks in.
+Auctionator = nil
+local values = {}
+OlsenForever.Diagnostics.Begin = function() end
+OlsenForever.Diagnostics.Event = function(_, _, name, _, value) events[name], values[name] = true, value end
+local ns2 = { itemNames = { [oil] = "Minor Wizard Oil" }, SetMailOpen = noop, Coins = tostring }
+assert(loadfile("OlsenForever/Auction.lua"))("OlsenForever", ns2)
+local A2, client2 = OlsenForever.Auction, { name = "Second" }
+local info, lastSort
+local function quiet() events.AuctionErrorDuringBid, events.LateBidAfterError, events.UnmatchedBidSuccess = nil, nil, nil end
+local function bidOn(auction)
+    quiet()
+    stack = 1
+    listings = { { auctionID = auction, quantity = 1, buyoutAmount = 500 } }
+    ns2.SetAuctionOpen(true)
+    A2.Claim(client2)
+    A2.Update(client2, "second", { { item = oil, short = 0, one = true } }, true)
+    ns2.OnSingleResults(oilKey)
+    A2.Press(client2, "second", oil, true)
+    assert(A2.Busy(), "bid placed")
+end
+bidOn(2001)
+notify(nil, "AUCTION_HOUSE_SHOW_ERROR", 11) -- through the event frame, with the error code
+assert(not A2.Busy() and events.AuctionErrorDuringBid and values.AuctionErrorDuringBid == 11, "the code is recorded")
+local before = mail
+ns2.OnSingleBought(2001)
+assert(mail == before + 1 and events.LateBidAfterError and values.LateBidAfterError == 2001, "a late success is credited")
+quiet()
+ns2.OnSingleBought(2001)
+assert(mail == before + 1 and not events.LateBidAfterError and events.UnmatchedBidSuccess, "credited once")
+-- Another auction ID is still unmatched.
+bidOn(2002)
+ns2.OnAuctionError(11)
+quiet()
+ns2.OnSingleBought(2003)
+assert(mail == before + 1 and not events.LateBidAfterError and events.UnmatchedBidSuccess, "another ID is not ours")
+-- After a mailbox visit the inbox owns it: nothing is added, and the item stays guarded.
+bidOn(2004)
+ns2.OnAuctionError(11)
+notify(nil, "MAIL_SHOW")
+ns2.OnSingleBought(2004)
+assert(mail == before + 1 and events.LateBidAfterError, "the inbox counts it")
+ns2.SetAuctionOpen(true)
+A2.Claim(client2)
+A2.Update(client2, "second", { { item = oil, short = 0, one = true } }, true)
+events.UncertainRetryBlocked = nil
+ns2.OnSingleResults(oilKey)
+A2.Press(client2, "second", oil, true)
+assert(not A2.Busy() and events.UncertainRetryBlocked, "the item waits for the mailbox")
+-- A refusal that is too old no longer counts.
+now = now + 121
+bidOn(2005)
+ns2.OnAuctionError(11)
+now = now + 121
+quiet()
+ns2.OnSingleBought(2005)
+assert(mail == before + 1 and not events.LateBidAfterError and events.UnmatchedBidSuccess, "expired")
+
+-- A zero ID follows a commodity purchase. A missing ID can be a late bid even when idle.
+bidOn(2006)
+ns2.OnAuctionError(11)
+ns2.OnSingleBought(0)
+bidOn(2007)
+ns2.OnAuctionError(11)
+ns2.OnSingleBought(nil)
+assert(events.AmbiguousBidSuccess and mail == before + 1, "anonymous success while idle credits neither bid")
+local function checkGuard()
+    events.UncertainRetryBlocked = nil
+    A2.Press(client2, "second", oil, true)
+    assert(events.UncertainRetryBlocked and not A2.Busy(), "each unresolved candidate blocks a retry")
+end
+checkGuard()
+ns2.OnSingleBought(2006)
+checkGuard()
+ns2.OnSingleBought(2007)
+assert(mail == before + 3, "both exact receipts counted")
+
+bidOn(2008)
+ns2.OnAuctionError(11)
+bidOn(2009)
+ns2.OnSingleBought(nil)
+ns2.OnSingleBought(2008)
+ns2.OnSingleBought(2008)
+assert(mail == before + 4 and A2.Busy(), "repeated late receipt counted once, newer bid still pending")
+ns2.OnSingleBought(2009)
+assert(mail == before + 5 and not A2.Busy(), "newer bid credited independently")
+
+-- Commodity or item: the auction house's item key info decides, the stack size only without it.
+C_AuctionHouse.GetItemKeyInfo = function() return info end
+C_AuctionHouse.SendSearchQuery = function(_, sort) lastSort = sort[1].sortOrder end
+local function sorted(id, size, keyInfo)
+    stack, info, lastSort, events.AwaitingItemData = size, keyInfo, nil, nil
+    ns2.SetAuctionOpen(true)
+    A2.Claim(client2)
+    A2.Update(client2, "second", { { item = id, short = 5, one = true } }, true)
+    return lastSort
+end
+assert(sorted(51, 20, nil) == 0, "no item key info: the stack size says commodity")
+assert(sorted(52, 1, nil) == 4, "no item key info: the stack size says item")
+assert(sorted(53, 20, { isCommodity = false }) == 4, "the item key info says item, whatever the stack")
+assert(sorted(54, 1, { isCommodity = true }) == 0, "the item key info says commodity, whatever the stack")
+assert(sorted(55, nil, { isCommodity = true }) == 0 and not events.AwaitingItemData, "no need to wait for the stack size")
+assert(sorted(56, nil, nil) == nil and events.AwaitingItemData, "nothing known: wait for item data")
+C_AuctionHouse.GetItemKeyInfo = nil
+assert(sorted(57, 1, nil) == 4, "a game without the call falls back to the stack size")
 return "Auction checks passed"

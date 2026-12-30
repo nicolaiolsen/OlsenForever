@@ -33,7 +33,7 @@ Lists: all nine classes. Amounts and settings are kept per character. Needs Auct
 
 ## Diagnostics
 
-The [shared diagnostics](../README.md) time visible refreshes by view and split them into planning, auction updates and rendering. Debug events identify the trigger, such as a timer, view selection or auction event. A Buy click covers the button press and immediate refresh. Check the linked Auction events for the actual purchase outcome.
+The [shared diagnostics](../README.md) time visible refreshes by view and split them into planning, auction updates and rendering. Debug events identify the trigger, such as a timer, view selection or auction event. A Buy click covers the button press and immediate refresh. The refresh on the half-second timer is recorded as one `Tick`, with its parts still profiled, and every step ends as `Done`. Check the linked Auction events for the actual purchase outcome.
 
 Each plan selects recommendations once and reads a historical price at most once per item, including missing prices. Incoming prices and half-second timer updates can refresh buttons and totals without rebuilding the list. Purchases, bags, mail, equipment, level, experience, spells, settings and view changes trigger a fresh plan. An Auctionator scan invalidates the plan for the next refresh. The page also rebuilds after ten seconds to pick up silent changes. Auction, mail and bag notices are drawn on the next frame, once per burst. If any notice in the burst needs a fresh plan, the redraw makes one. Clicks and settings still refresh at once.
 

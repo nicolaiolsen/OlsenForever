@@ -37,6 +37,8 @@ local uncertain = {} -- keyed by the same item/version as wants, across auction 
 local pendingCommodity -- commodity receipts carry no ID, do not overlap unresolved orders
 local GRACE = 120 -- give the mailbox time to catch up after an unanswered purchase
 local gone = {} -- auctions already bought, which old results may still show
+local refused = {} -- refused[auction] = { order, untilTime }: bids the game refused, in case one still went through
+local kinds = {} -- kinds[item] = true when the auction house sells it one auction at a time; it never changes
 local message
 local skipped, usual = {}, {} -- skipped[key][item], until the next visit
 local gear = {} -- gear[key] = { item, base, name }, for this visit
@@ -75,9 +77,9 @@ local function DropLookup(reason)
 end
 
 -- A submitted bid or a locally assumed purchase isn't a receipt from the server.
-local function EndPurchase(outcome, level)
+local function EndPurchase(outcome, level, value)
     local span = buying.span
-    D.Event(level or "warning", "Auction", outcome, span)
+    D.Event(level or "warning", "Auction", outcome, span, value)
     D.Finish(span, outcome)
     return span
 end
@@ -97,8 +99,8 @@ local function Bought(outcome, level)
     return span
 end
 
-local function CancelPurchase(why, outcome)
-    local span = EndPurchase(outcome)
+local function CancelPurchase(why, outcome, value)
+    local span = EndPurchase(outcome, nil, value)
     if not buying.single then C_AuctionHouse.CancelCommoditiesPurchase() end
     Forget(buying.item)
     buying, message = nil, why
@@ -113,15 +115,42 @@ local function Pending(id)
         uncertain[id] = nil
         if pendingCommodity == id then pendingCommodity = nil end
         D.Event("debug", "Auction", "UncertainExpired", nil, order.auction)
-        return nil
+        order = nil
+    end
+    -- Keep refused bids keyed only by auction ID. Several may be for the same item.
+    if not order and next(refused) then
+        for auction, entry in pairs(refused) do
+            if GetTime() >= entry.untilTime then
+                refused[auction] = nil
+            elseif entry.ambiguous and entry.order.item == id then
+                return entry.order
+            end
+        end
     end
     return order
 end
 
+-- Is the item sold one auction at a time (true), or as a commodity (false)? nil while unknown.
+-- The auction house's own item key info knows. Without it (not loaded yet), the stack size is the guess.
+local function IsSingle(id)
+    if gear[id] then return true end
+    local size = C_Item.GetItemMaxStackSizeByID(id)
+    if kinds[id] == nil and C_AuctionHouse and C_AuctionHouse.MakeItemKey and C_AuctionHouse.GetItemKeyInfo then
+        local info = C_AuctionHouse.GetItemKeyInfo(C_AuctionHouse.MakeItemKey(id))
+        if info and type(info.isCommodity) == "boolean" then
+            kinds[id] = not info.isCommodity
+            -- A stacking item sold one auction at a time would be priced per auction. Worth seeing.
+            if kinds[id] and size and size > 1 then D.Event("debug", "Auction", "StackingSingleItem", nil, id) end
+        end
+    end
+    if kinds[id] ~= nil then return kinds[id] end
+    if not size or size < 1 then return nil end
+    return size == 1
+end
+
 local function Blocked(id)
     if Pending(id) then return id end
-    if pendingCommodity and Pending(pendingCommodity) and not gear[id]
-        and C_Item.GetItemMaxStackSizeByID(id) ~= 1 then return pendingCommodity end
+    if pendingCommodity and Pending(pendingCommodity) and IsSingle(id) ~= true then return pendingCommodity end
 end
 
 local function Unanswered(outcome)
@@ -148,6 +177,9 @@ function ns.SetAuctionOpen(open)
     wipe(versions)
     if open then
         for id in pairs(uncertain) do Pending(id) end -- discard expired guards
+        for id, entry in pairs(refused) do
+            if GetTime() >= entry.untilTime then refused[id] = nil end
+        end
         wipe(skipped)
         wipe(usual)
         -- before our own searches can change them
@@ -193,13 +225,6 @@ function Auction.ScanPrice(id)
     if not (Auctionator and Auctionator.API and Auctionator.API.v1) then return end
     D.Count("Auction", "HistoricalPrices")
     return Auctionator.API.v1.GetAuctionPriceByItemID("Olsen Forever", id)
-end
-
-local function IsSingle(id)
-    if gear[id] then return true end
-    local size = C_Item.GetItemMaxStackSizeByID(id)
-    if not size or size < 1 then return nil end
-    return size == 1
 end
 
 -- Gear that was not named with AddGear could be any version, so that is left to you.
@@ -743,8 +768,24 @@ function ns.OnAuctionFailed()
 end
 
 function ns.OnSingleBought(auction)
-    if not auction and buying and buying.single then
+    if not auction then
         -- An anonymous response cannot distinguish a current bid from a late one.
+        local ambiguous = false
+        for _, entry in pairs(refused) do
+            if GetTime() < entry.untilTime then
+                if not entry.ambiguous then
+                    entry.ambiguous = true
+                    entry.untilTime = GetTime() + GRACE
+                end
+                ambiguous = true
+            end
+        end
+        if ambiguous then
+            D.Event("debug", "Auction", "AmbiguousBidSuccess")
+            return
+        end
+    end
+    if not auction and buying and buying.single then
         for id, order in pairs(uncertain) do
             if order.auction and Pending(id) then
                 D.Event("debug", "Auction", "AmbiguousBidSuccess")
@@ -764,7 +805,7 @@ function ns.OnSingleBought(auction)
     -- Only an exact auction ID can resolve a late bid. After a mailbox visit,
     -- let the inbox own reconciliation: the item might already have been counted.
     for id, order in pairs(uncertain) do
-        if order.auction == auction and Pending(id) then
+        if order.auction == auction and Pending(id) == order then
             uncertain[id] = nil
             gone[auction] = true
             D.Event("info", "Auction", "LateBidConfirmed", nil, auction)
@@ -778,17 +819,37 @@ function ns.OnSingleBought(auction)
             return
         end
     end
+    -- A bid the game refused can still have gone through. Same rules as a late bid above.
+    local late = refused[auction]
+    if late then
+        refused[auction] = nil
+        if GetTime() < late.untilTime then
+            local order = late.order
+            gone[auction] = true
+            D.Event("info", "Auction", "LateBidAfterError", nil, auction)
+            if not order.mailVisited then
+                Credit(order)
+            elseif not Pending(order.item) then
+                order.auction, order.span, order.untilTime = nil, nil, GetTime() + GRACE
+                uncertain[order.item] = order
+            end
+            return
+        end
+    end
     D.Event("debug", "Auction", "UnmatchedBidSuccess", nil, auction)
 end
 
-function ns.OnAuctionError()
+function ns.OnAuctionError(code)
     if not (buying and buying.single) then
         D.Event("debug", "Auction", "UnmatchedAuctionError")
         return
     end
+    -- Gone for the next search, but the bid may still succeed: a late success is credited.
     gone[buying.auction] = true
+    refused[buying.auction] = { order = buying, untilTime = GetTime() + GRACE }
     return CancelPurchase(gear[buying.item] and "The auction house refused. Refresh prices before buying."
-        or "The auction house refused, so nothing was bought. Checking for another.", "AuctionErrorDuringBid")
+        or "The auction house refused, so nothing was bought. Checking for another.", "AuctionErrorDuringBid",
+        type(code) == "number" and code or nil)
 end
 
 ---------------------------------------------------------------- Events, for the mailbox too
@@ -820,6 +881,7 @@ local handlers = {
     AUCTION_HOUSE_THROTTLED_SYSTEM_READY = function() throttled = false end, -- the listeners go on with the next price
     MAIL_SHOW = function()
         for _, order in pairs(uncertain) do order.mailVisited = true end
+        for _, entry in pairs(refused) do entry.order.mailVisited = true end
         ns.SetMailOpen(true)
     end,
     MAIL_INBOX_UPDATE = function() ns.ScanMail() end,

@@ -176,8 +176,10 @@ local function Record(level, module, name, span, value)
     if span and span.quiet then span = span.quiet end
     Store.Append(Now(), level, module, name, span, nil, value)
 end
+-- Warnings and errors are kept whatever the module filter; the rest follows it.
 function D.Event(level, module, name, span, value)
-    if active and rank[level] and rank[level] > rank.off and rank[level] <= threshold and Selected(module) then
+    local at = rank[level]
+    if active and at and at > rank.off and at <= threshold and (at <= rank.warning or Selected(module)) then
         Safe(Record, level, module, name, span, value)
     end
 end

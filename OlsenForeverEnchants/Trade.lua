@@ -603,6 +603,29 @@ end
 
 ---------------------------------------------------------------- How the trade goes
 
+-- Does the enchant fit this item: a weapon of a type it asks for?
+local function FitsEnchant(enchant, id)
+    local _, _, _, _, _, class, subclass = C_Item.GetItemInfoInstant(id)
+    return class == 2 and subclass ~= nil and bit.band(FITS[enchant.fits], bit.lshift(1, subclass)) ~= 0
+end
+
+-- Is the item in the weapon slot enchanted, and is it one this enchant is for? An unreadable item
+-- or another kind of item (a bracer, say) never ends the tracking.
+local function IsEnchanted(enchant)
+    local enchantment = select(5, GetTradePlayerItemInfo(ENCHANT_SLOT)) -- what the other side is putting on it
+    if enchantment == nil or (not isSecret(enchantment) and enchantment == "") then return false end
+    local id = ItemID(GetTradePlayerItemLink(ENCHANT_SLOT))
+    if not id then
+        D.Event("debug", "Enchants", "EnchantedItemUnreadable")
+        return false
+    end
+    if not FitsEnchant(enchant, id) then
+        D.Event("debug", "Enchants", "EnchantedOtherItem", nil, id)
+        return false
+    end
+    return true
+end
+
 -- A change takes back both sides' accept, so this is what the trade ends with.
 local function Remember()
     local enchant = ns.Pinned()
@@ -610,8 +633,7 @@ local function Remember()
     if not enchant then return end
     local amounts = {}
     for _, mat in ipairs(enchant.mats) do amounts[mat.item] = InTrade(mat.item) end
-    local enchantment = select(5, GetTradePlayerItemInfo(ENCHANT_SLOT)) -- what the other side is putting on it
-    agreed = { key = enchant.key, amounts = amounts, enchanted = enchantment ~= nil and (isSecret(enchantment) or enchantment ~= "") }
+    agreed = { key = enchant.key, amounts = amounts, enchanted = IsEnchanted(enchant) }
     D.Event("debug", "Enchants", "TradeAccepted")
 end
 

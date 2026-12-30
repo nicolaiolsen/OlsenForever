@@ -1,6 +1,7 @@
 -- One "Olsen Forever" tab in the auction house for all modules, so the row of tabs doesn't fill
 -- up. The modules' pages are chosen with buttons in the empty strip under the window's title.
 local _, ns = ...
+local D = OlsenForever.Diagnostics
 
 local WIDTH, HEIGHT, GAP = 150, 30, 8 -- of the page buttons
 
@@ -40,6 +41,10 @@ end
 -- and OnHide run as the page comes and goes. Call it while loading. Needs Auctionator.
 function OlsenForever.AddAuctionPage(name, build)
     if #pages == 0 then
+        if not (Auctionator and Auctionator.Tabs and Auctionator.Tabs.Register) then
+            D.Event("debug", "Auction", "AuctionatorTabsMissing")
+            return
+        end
         Auctionator.Tabs.Register({
             name = "OlsenForever",
             textLabel = "Olsen Forever",

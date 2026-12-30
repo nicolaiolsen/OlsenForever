@@ -36,16 +36,16 @@ local function About(copper)
     return "about " .. UI.Coins(copper >= 100 and copper - copper % 100 or copper)
 end
 
--- What is short of an enchant, for the shared buying code. The page only buys: what was already
--- handed over is for the tracking window and the trade panel.
+-- What is short of an enchant, for the shared buying code. What was already handed over is not
+-- bought again: only what is still to give counts, so at the weapon step nothing is short.
 local function Needs(enchant)
     local needs = {}
     for _, mat in ipairs(enchant and enchant.mats or {}) do
         if not mat.theirs then
             local bags, mail = ns.Have(mat)
             tinsert(needs, {
-                item = mat.item, need = mat.need, bags = bags, mail = mail,
-                short = math.max(mat.need - bags - mail, 0),
+                item = mat.item, need = mat.need, give = ns.StillToGive(enchant, mat), bags = bags, mail = mail,
+                short = math.max(ns.StillToGive(enchant, mat) - bags - mail, 0),
                 one = true, -- keeps a price coming for the tip, also when nothing is short
             })
         end
@@ -280,10 +280,17 @@ local function FillCount(row, entry)
         row.count:SetText("The enchanter brings this one")
         Paint(row.count, WARN)
     else
+        -- Counted against what is still to give. What was handed over is said, not counted.
+        local given = entry.need - entry.give
         local mail = entry.mail > 0 and (", %d in mail"):format(entry.mail) or ""
-        row.count:SetText(entry.bags + entry.mail .. "/" .. entry.need .. mail)
+        if entry.give == 0 and given > 0 then
+            row.count:SetText("Handed over")
+        else
+            row.count:SetText(entry.bags + entry.mail .. "/" .. entry.give .. mail
+                .. (given > 0 and (", %d handed over"):format(given) or ""))
+        end
         Paint(row.count, entry.short > 0 and (Auction.IsSkipped(row.key, row.item) and UI.SOFT or LOW)
-            or entry.bags < entry.need and WARN or GOOD)
+            or entry.bags < entry.give and WARN or GOOD)
     end
 end
 

@@ -19,9 +19,9 @@ Under **General**, **Guide arrow button** adds a button to the atrocityEssential
 
 Consumables, Enchants and Gear share one purchase at a time. If the auction house closes or gives no answer for eight seconds after submission, **Check mail** means the outcome is uncertain. Check your mailbox before trying again. The addon never retries a purchase on its own.
 
-The same item is blocked for up to two minutes in this UI session. A late bid receipt with the exact auction ID can confirm it. If you have already visited the mailbox, the inbox handles ownership to avoid double counting. Commodity receipts have no order ID, so other commodity purchases also wait for a response or the two-minute limit. A late anonymous response alone never adds items to your mail count. Reloading clears temporary guards.
+The same item is blocked for up to two minutes in this UI session. A late bid receipt with the exact auction ID can confirm it. If you have already visited the mailbox, the inbox handles ownership to avoid double counting. Commodity receipts have no order ID, so other commodity purchases also wait for a response or the two-minute limit. A late anonymous response alone never adds items to your mail count. If the auction house shows an error during a bid, the offer is dropped at once so you can buy another. A bid that was refused but still goes through within the two minutes, with the same auction ID, is counted like a late receipt. Reloading clears temporary guards.
 
-Price searches wait for stack information. Where the game reports incomplete commodity results, the addon waits for enough listings to cover the order or for a complete result before offering a smaller amount.
+Whether an item sells as a commodity or one auction at a time comes from the auction house's own item data, or from its stack size while that has not loaded. Price searches wait until one of them is known. Where the game reports incomplete commodity results, the addon waits for enough listings to cover the order or for a complete result before offering a smaller amount.
 
 Purchases, quotes, mail and bag changes are handled the moment the game reports them. The pages draw on the next frame, once for a burst of changes. Search results the addon did not ask for, such as Auctionator's or the game's own, no longer refresh the pages. A Buy click that lands before an item's new price is drawn, or before a bag, mail or purchase change is drawn, buys nothing. The page shows the new price at once, and the next press buys what is shown.
 
@@ -34,7 +34,7 @@ The diagnostics controls and commands are available only in **Dev mode**. Open `
 With Dev mode on, a small **diagnostics panel** stays on screen, including after a reload. Drag it anywhere. It remembers where it is, and **-** folds it to its title bar. The Diagnostics section in `/of` has the same controls, with **Status** in place of Save & reload and the status line:
 
 - **Logging level**: off, error, warning, info, debug or trace. Debug adds actions, item IDs and refresh triggers. **Trace** also records every timed step, with trace, span and parent IDs.
-- **Module filter**: **All**, or tick any set of modules. Clearing every module returns to All. Leave it on All to follow work between modules.
+- **Module filter**: **All**, or tick any set of modules. Clearing every module returns to All. Leave it on All to follow work between modules. Warnings and errors are recorded whatever the filter.
 - **Profiling**: while on, collects call counts, timings, API counters and the game's own addon CPU figures. It stays on through reloads, with one run per session, until you turn it off.
 - **Save & reload** writes everything to disk. The game saves addon data only on a reload or logout, so this is how a capture reaches the analyser.
 - **Clear history** asks before removing all diagnostic history, startup records included, and stopping the current run.
@@ -53,41 +53,7 @@ For a detailed capture, set the level to trace, choose the modules, turn on prof
 
 The level, filter and profiling switch persist while Dev mode stays on. Turning off Dev mode returns to regular mode: it stops profiling, resets the filter and restores warning level. A login or reload without Dev mode always starts in regular mode. A run cut by a reload while profiling is still on is saved as Continued, and the next session starts a new one. A logout or crash is otherwise saved as Interrupted. Only completed steps within a single run count towards its totals. Unsaved data can be lost on a crash.
 
-The account's `SavedVariables/OlsenForever.lua` stores up to ten nonempty sessions, 20,000 recent events and five runs across those sessions in `OlsenForeverDiagnosticsDB`. Startup records are kept apart, for the last ten logins and reloads, so a quiet reload never pushes out a useful recording. A long recording can overwrite the start of a trace. If the recorder fails, it warns once and stops collecting. Reload or logout still attempts to save completed profiles and retained events. The file also holds normal settings. Keep it private.
-
-### Reading a recording
-
-From the AddOns source folder in Windows PowerShell, run the [offline analyser](Tools/Diagnostics/Analyze.ps1) with the path to the saved file. It reads data without running Lua. The tool stays outside the release ZIP.
-
-```powershell
-$capture = '..\..\WTF\Account\YOUR_ACCOUNT\SavedVariables\OlsenForever.lua'
-powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\Tools\Diagnostics\Analyze.ps1 -Path $capture
-```
-
-Each report starts with the retained logins and reloads: whether it was a login or a reload, the time to `PLAYER_LOGIN` and to the first `PLAYER_ENTERING_WORLD`, and the suite's total load and startup time. A table per module follows for the selected session, or the latest recorded one. **Files** runs from the module's first file to its `ADDON_LOADED`, which includes its saved variables. **Startup** is its `PLAYER_LOGIN` work. A dash means its login code started but never finished, usually because of a Lua error. Core's file time includes reading `OlsenForever.lua`, which holds the diagnostic history, so it grows with the history and drops after a clear. The times to login and world also include other addons and the game, so compare them only between sessions of the same kind. The first login after starting the game is usually slower than a reload.
-
-By default the report shows the latest session and its latest run. Add `-Session 12 -Run 2` to select a previous profile or `-Session 12 -Trace 42` for one ordered trace. The session start is UTC. Event times are milliseconds from the first Olsen Forever file loading. The report ends with the recording settings changes in the session. A span ID identifies a step or request within a session. Zero means no recorded identifier. The game may omit request IDs, so a response matched to the pending request is evidence of how the addon handled it. An unmatched event alone cannot establish that a previous request succeeded.
-
-**Total** includes nested steps. **Self** excludes timed synchronous children. **Slow** counts steps taking at least 5 ms. The report ranks local work separately from **AuctionWait**. A matched request ends at the arrival of the event that resolves it. The event duration measures local handling, and Notify measures the listeners. A multi-step purchase includes intermediate steps before the final response. Waits can also end on a timeout or cancellation. Avoid adding nested totals together. These measurements include recorder overhead and measure elapsed time. The GetTime fallback can report zero for work inside a single frame.
-
-While a run is active, the recorder also reads the game's own addon profiler, `C_AddOnProfiler`, if it is on. Nothing is read between runs. At the start and stop it reads each loaded Olsen Forever addon's slow-frame counts and peak, plus the totals for all addons and the whole game. Once a second it samples their recent CPU per frame and finds the busiest other addons. The report's **WoW profiler** section shows the mean and maximum CPU per frame in ms, the frames over 5, 10, 50 and 100 ms during the run, and whether the peak since login rose during it. It then lists the five busiest other addons. Their mean counts the seconds they were not among the busiest as zero, so it is a lower bound. If the game's profiler is off or missing, the run records only Olsen Forever's own figures and says so. The game charges CPU to the addon whose frame received the event. Auction events arrive at the core, so the auction pages' work in Consumables, Enchants and Gear counts under `OlsenForever`. Use Olsen Forever's own figures to see which module did the work.
-
-Auction counts each event it receives as `EventsReceived`. Results that cannot change its state reach no listener and count as `NotificationsSkipped`. Further results in the same frame, before any page has drawn, count as `NotificationsMerged`. Everything else counts as `Notifications`. At trace level the first two also record `NotificationSkipped` and `NotificationMerged`. Since 1.18.0 Notify mostly times the listeners queuing their work; Gear's mail scan still runs inside it. The pages draw on the next frame, timed under their own Refresh. Each page counts `RefreshesQueued` for the first notification before a redraw, `RefreshesBatched` for each one that joins it, and `Redraws` for each redraw. Enchants counts its lighter redraws as `PriceRedraws`. `OutdatedClicks` and the debug event `DisplayOutdated` mark a Buy click refused because the page had not yet drawn that item's new price, or a bag, mail or purchase change that refuses every Buy click until the next redraw.
-
-Unanswered submissions record `UncertainOnTimeout` or `UncertainOnReset`. An exact late auction ID records `LateBidConfirmed`. An anonymous commodity success during the wait records `PossibleLateCommoditySuccess`.
-
-Auction attempts are counted before calling the game API and returns after the call completes. Only a separate confirmation indicates success. At debug level, the analyser compares auction IDs from unmatched bid confirmations with earlier attempts in the same session. A candidate is a lead to investigate. It never changes ownership or triggers a purchase. The game follows a commodity purchase with a completion event that has no auction ID. It is recorded as `PurchaseCompletedWithoutID`, not as an unmatched bid.
-
-### Instrumenting a module
-
-Use `local D = OlsenForever.Diagnostics`. Pass fixed module and operation names made of letters, digits and underscores. Reserve the module suffix `Wait` for the recorder. Never pass player data, messages or raw event arguments.
-
-- Every module starts its first file with `if OlsenForever.Diagnostics then OlsenForever.Diagnostics.Load(...) end` and wraps its `PLAYER_LOGIN` work in `local started = D.Startup("SnackBar")` and `D.Ready("SnackBar", started)`. Call Ready before every return. The module name is the folder name without `OlsenForever`. These record once per session, outside the log level and filter.
-- Use `local step = D.Begin("Consumables", "Plan")` and `D.Finish(step, "Done")` for synchronous work. Close steps in reverse order on every exit. Keep them within one callback. A disabled recorder returns nil, which Finish accepts.
-- Use `D.Count("Consumables", "SelectionPasses")` for frequent calls. Use `D.Event("debug", "Auction", "SearchAttempt", request, itemID)` for a specific event with an optional numeric value.
-- Store the async step with the pending operation. Use `D.Begin("Auction", "Purchase", nil, true)` to stay on the click's trace. For a price queue use `D.Begin("Auction", "Search", nil, "request")`. Each search starts a separate trace linked to the step that triggered it. The analyser shows that link when the parent is available.
-- Start a response handler with `D.Begin("Auction", event, nil, "response")`. When the handler resolves the request, finish the request inside that handler and pass it to `D.Finish(response, "Done", request)`. Use nil for an unmatched response.
-- When a request is known at entry, pass it as the third argument to Begin. If the match is discovered later, earlier events cannot be relabelled. Pass the known request explicitly to events and child steps, or defer those steps until the response is finished and use the finished response as their parent.
+The account's `SavedVariables/OlsenForever.lua` stores up to ten nonempty sessions, 20,000 recent events and five runs across those sessions in `OlsenForeverDiagnosticsDB`. Startup records are kept apart, for the last ten logins and reloads, so a quiet reload never pushes out a useful recording. A long recording can overwrite the start of a trace. If the recorder fails, it warns once and stops collecting. Reload or logout still attempts to save completed profiles and retained events. The file also holds normal settings. Keep it private. To read a saved capture, add counters or instrument a module, see [DEVELOPMENT.md](DEVELOPMENT.md).
 
 ## Experimental modules
 
@@ -109,38 +75,13 @@ For manual installation, extract the `-forever.zip` asset from the [latest relea
 
 ### Development
 
+How the recorder is read and fed, the tests, releases and adding a module are in [DEVELOPMENT.md](DEVELOPMENT.md).
+
 Clone somewhere outside the game, copy the `OlsenForever*` folders into `_forever_\Interface\AddOns`, and restart the game:
 
 ```
 git clone https://github.com/nicolaiolsen/OlsenForever.git
 ```
-
-## Releases
-
-The core and stable modules ship together. All modules share a version, including experimental ones. For a change to any addon, bump `## Version` in `OlsenForever/OlsenForever.toc` and sync every module from the repository root. Use a patch for fixes, a minor version for new features and a major version for breaking changes.
-
-```powershell
-powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .github/release.ps1 -Sync
-```
-
-Run the same command without `-Sync` to validate and build a ZIP in the system temporary directory. Use `-OutputDirectory` with a fresh directory for a repeat build. Only tracked files under the addon folders are packaged.
-
-After pushing to `main`, open **Actions → Release Olsen Forever → Run workflow**, select `main` and enter player-facing release notes. The workflow checks that the versions match and exceed all previous `vX.Y.Z` tags, then publishes `OlsenForever-X.Y.Z-forever.zip` under `vX.Y.Z`. Pushing alone does not publish an update.
-
-## Adding a module
-
-Make a folder whose name starts with `OlsenForever`; Git picks it up by itself. Its `.toc` needs:
-
-```
-## Dependencies: OlsenForever
-## DefaultState: disabled
-## X-OlsenForever-Module: Name of the tab
-## X-OlsenForever-Status: experimental
-```
-
-Call `OlsenForever.RegisterModule` while loading. `OlsenForeverSnackBar/Menu.lua` is a short example. A module with a window of its own can use the same controls through `OlsenForever.UI`.
-
-Change the status to `stable` when the module is ready to ship. This includes it in the ZIP, moves it out of the experimental section and removes the confirmation. Packaging rejects missing or invalid statuses.
 
 ## Main addon files
 

@@ -191,6 +191,12 @@ EndFrame()
 Show(consPage)
 EndFrame()
 assert(N("ConsumablesRedraws") == redraws + 2, "no stale redraw after hiding")
+-- The half-second timer refresh is traced as one Tick, as in Gear and Enchants.
+local ticks, diag = 0, OlsenForever.Diagnostics
+diag.Begin = function(_, name, _, mode) if name == "Tick" and mode == "tick" then ticks = ticks + 1 end end
+EndFrame(0.6)
+assert(ticks == 1, "the timer refresh is one tick")
+diag.Begin = nil
 Hide(consPage)
 
 -------------------------------------------------------------------- Enchants

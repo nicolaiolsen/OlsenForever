@@ -29,8 +29,10 @@ end
 
 ---------------------------------------------------------------- Modules on and off
 
+-- For this character. The GUID may not be known yet this early, so its name stands in.
 local function IsEnabled(addon)
-    return C_AddOns.GetAddOnEnableState(addon) > 0
+    local character = UnitGUID("player") or UnitName("player")
+    return C_AddOns.GetAddOnEnableState(addon, character) > 0
 end
 
 -- The game only loads or drops an addon on a reload.
