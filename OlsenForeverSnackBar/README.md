@@ -20,6 +20,8 @@ The bar starts unlocked so you can move it. Lock its position to use the buttons
 
 When Olsen Forever diagnostics are on, Snack Bar records timings for bag scans, button updates, the food list, the vendor panel and purchases, counts of bag, tooltip and vendor reads, and events such as load retries, picks and refused purchases. A purchase event includes the amount. No item or vendor IDs or names are recorded.
 
+To keep reads low, tooltip results are remembered per item until you level up, one bag scan is shared by the bar and the vendor panel until the bags change, and the vendor's list is read once and reused until the shop changes or you buy something; every Buy click reads it fresh. Food with a red reputation or skill requirement is checked again on every scan. Amounts for percentage food are still worked out from your current health and mana. The counters `TooltipCacheHits`, `BagScanReuses`, `MerchantReadReuses`, `LayoutSkips` and `AffordRefreshes` show how often each saved a read. Gold changes only refresh which vendor buttons you can afford.
+
 ## Files
 
 - `Picker.lua`: finds the food and drink, chooses the best, and holds the plain food texts

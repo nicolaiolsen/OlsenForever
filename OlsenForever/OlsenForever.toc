@@ -3,7 +3,7 @@
 ## Notes: The settings window and minimap icon for the Olsen Forever addons. /of or the minimap icon to open.
 ## Author: Olsen Forever
 ## Category: Olsen Forever
-## Version: 1.18.0
+## Version: 1.19.0
 ## IconTexture: Interface\Icons\INV_Misc_Gear_01
 ## SavedVariables: OlsenForeverDB, OlsenForeverDiagnosticsDB
 ## SavedVariablesPerCharacter: OlsenForeverCharDB

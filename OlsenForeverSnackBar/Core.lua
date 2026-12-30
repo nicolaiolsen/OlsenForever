@@ -177,8 +177,21 @@ end
 
 ns.Pixel = Pixel
 
-local function Layout()
+-- What the last layout was made from. Nothing is moved again while all of it is the same.
+local laid = {}
+
+local function Layout(force)
     local db, px = ns.db, Pixel()
+    local width, height = UIParent:GetWidth(), UIParent:GetHeight() -- the default position uses them
+    if not force and laid.done and laid.size == db.size and laid.spacing == db.spacing
+        and laid.vertical == db.vertical and laid.locked == db.locked and laid.x == db.x and laid.y == db.y
+        and laid.px == px and laid.width == width and laid.height == height then
+        D.Count("SnackBar", "LayoutSkips")
+        return
+    end
+    laid.done, laid.size, laid.spacing, laid.vertical, laid.locked = true, db.size, db.spacing, db.vertical, db.locked
+    laid.x, laid.y, laid.px, laid.width, laid.height = db.x, db.y, px, width, height
+    D.Count("SnackBar", "LayoutRuns")
     local size, step = db.size * px, (db.size + db.spacing) * px
     local long = size + step
 
@@ -227,7 +240,7 @@ local function StopDrag()
     local px = Pixel()
     ns.db.x = math.floor(bar:GetLeft() / px + 0.5)
     ns.db.y = math.floor(bar:GetTop() / px + 0.5)
-    Layout()
+    Layout(true) -- the drag moved the bar itself
 end
 
 mover:SetScript("OnDragStart", function()

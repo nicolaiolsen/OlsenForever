@@ -58,18 +58,29 @@ function Mail.IsOpen()
 end
 
 -- Can the mailbox be trusted for this item, or could a purchase still be on its way?
-local function IsSettled(item)
-    return allShown and GetServerTime() - (Saved().mailAt[item] or 0) >= ARRIVAL
+-- `now` is the server time, read once by the caller.
+local function IsSettled(item, mailAt, now)
+    return allShown and now - (mailAt[item] or 0) >= ARRIVAL
+end
+
+-- Only items remembered in the mail can be taken out of it, so only they are counted.
+local function Watch(item)
+    if bags[item] == nil then bags[item] = Count(item) end
 end
 
 function ns.SetMailOpen(open)
     if open ~= isOpen then D.Event("info", "Mail", open and "Opened" or "Closed") end
     isOpen, allShown = open, false
-    for item in pairs(names) do bags[item] = Count(item) end
+    wipe(bags)
+    if not open then return end -- nothing is counted until the mailbox opens again
+    for item, amount in pairs(Saved().mail) do
+        if amount > 0 and names[item] then Watch(item) end
+    end
 end
 
 function ns.ScanMail()
     if not isOpen then return end
+    if not next(names) then return end -- no module tracks anything
     local span = D.Begin("Mail", "Scan")
     local shown, total = GetInboxNumItems()
     allShown = (total or shown) <= shown
@@ -78,41 +89,54 @@ function ns.ScanMail()
     if not allShown then D.Event("debug", "Mail", "InboxPartial", span, (total or shown) - shown) end
     local found = {}
     for i = 1, shown do
-        local _, _, _, _, _, toPay = GetInboxHeaderInfo(i)
-        if (toPay or 0) == 0 then
+        local _, _, _, _, _, toPay, _, attached = GetInboxHeaderInfo(i)
+        -- The eighth value is how many items the mail holds (a true counts as some, as in Gear);
+        -- mails without any are skipped.
+        if (toPay or 0) == 0 and (tonumber(attached) or (attached and 1 or 0)) > 0 then
             for slot = 1, ATTACHMENTS_MAX_RECEIVE or 16 do
                 local _, item, _, amount = GetInboxItem(i, slot)
                 D.Count("Mail", "AttachmentReads")
                 if item and names[item] then found[item] = (found[item] or 0) + (amount or 0) end
             end
+        else
+            D.Count("Mail", "MailsSkipped")
         end
     end
-    local mail = Saved().mail
-    for item in pairs(names) do
-        local amount = found[item] or 0
-        if IsSettled(item) or amount > Mail.Amount(item) then
+    -- Only items found now or remembered from before can change.
+    local db = Saved()
+    local mail, mailAt, now = db.mail, db.mailAt, GetServerTime()
+    local check = {}
+    for item in pairs(found) do check[item] = true end
+    for item, amount in pairs(mail) do
+        if amount > 0 and names[item] then check[item] = true end
+    end
+    for item in pairs(check) do
+        local amount, had = found[item] or 0, mail[item] or 0
+        if IsSettled(item, mailAt, now) or amount > had then
             mail[item] = amount
-        elseif amount < Mail.Amount(item) then
+        elseif amount < had then
             -- Fewer than remembered, but a purchase may still be on its way.
             D.Event("debug", "Mail", "StillArriving", span, item)
         end
+        if (mail[item] or 0) > 0 then Watch(item) end
     end
     D.Finish(span, allShown and "Done" or "Partial")
 end
 
 -- While the mailbox is open, what lands in the bags came out of it.
 function ns.MailToBags()
-    if not isOpen then return end
+    if not isOpen or not next(bags) then return end
     local span = D.Begin("Mail", "ToBags")
-    local mail = Saved().mail
-    for item in pairs(names) do
-        local now = Count(item)
-        local taken = now - (bags[item] or now)
-        if taken > 0 and not IsSettled(item) then
-            mail[item] = math.max(Mail.Amount(item) - taken, 0)
+    local db = Saved()
+    local mail, mailAt, now = db.mail, db.mailAt, GetServerTime()
+    for item, before in pairs(bags) do
+        local count = Count(item)
+        local taken = count - before
+        if taken > 0 and not IsSettled(item, mailAt, now) then
+            mail[item] = math.max((mail[item] or 0) - taken, 0)
             D.Event("info", "Mail", "Taken", span, item)
         end
-        bags[item] = now
+        bags[item] = count
     end
     D.Finish(span)
 end

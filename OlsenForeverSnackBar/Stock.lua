@@ -27,6 +27,7 @@ local place, vendorID -- "dialog" or "shop", and the NPC
 local order -- a click in the dialog: what to buy once the shop is open
 local queued, retries, lockedUntil = false, 0, 0
 local panelShown = false -- only for diagnostics
+local planned = 0 -- how many rows the panel shows
 local Queue
 
 -------------------------------------------------------------------------------
@@ -49,7 +50,15 @@ end
 
 -- All food and drink in the open shop that sells for gold, whatever your level. The second
 -- value is true when the game has not loaded the whole shop yet.
-local function ReadShop()
+-- The last read is reused until the shop changes (MERCHANT_SHOW, UPDATE, CLOSED) or a purchase is
+-- sent, and never while the shop was still loading. A click always reads fresh, to check the shop.
+local shop
+local function ReadShop(fresh)
+    if shop and not fresh then
+        D.Count("SnackBar", "MerchantReadReuses")
+        return shop.sold, false
+    end
+    shop = nil
     local read = D.Begin("SnackBar", "ReadShop")
     local sold, count = {}, GetMerchantNumItems()
     D.Count("SnackBar", "MerchantSlots", count)
@@ -67,6 +76,7 @@ local function ReadShop()
             })
         end
     end
+    if not loading then shop = { sold = sold } end
     D.Finish(read, "Done")
     return sold, loading
 end
@@ -171,13 +181,17 @@ local function Rest()
         row.topUp:SetEnabled(false)
         row.extra:SetEnabled(false)
     end
-    C_Timer.After(WAIT, function() Queue(0) end)
+    C_Timer.After(WAIT, function()
+        shop = nil -- the buttons wake up: read the shop as it is now
+        Queue(0)
+    end)
 end
 
 -- Buys only if the shop still has the item at the price the button showed.
-local function BuyFromShop(id, price, lot, amount)
+-- `reuse` is for a read made a moment ago, in the same step.
+local function BuyFromShop(id, price, lot, amount, reuse)
     local purchase = D.Begin("SnackBar", "Purchase")
-    for _, entry in ipairs((ReadShop())) do
+    for _, entry in ipairs((ReadShop(not reuse))) do
         if entry.id == id and entry.price == price and entry.lot == lot
             and (entry.left < 0 or amount <= entry.left) then
             Rest()
@@ -189,6 +203,7 @@ local function BuyFromShop(id, price, lot, amount)
                 BuyMerchantItem(entry.index, now)
                 amount = amount - now
             end
+            shop = nil -- the shop is about to change
             D.Finish(purchase, "Sent")
             return true
         end
@@ -232,11 +247,11 @@ local function FillOrder()
         DropOrder("Expired")
         return
     end
-    local _, loading = ReadShop()
+    local _, loading = ReadShop(true)
     if loading then return end -- tried again when the shop has loaded
     local wanted = order
     order = nil
-    local sent = BuyFromShop(wanted.id, wanted.price, wanted.lot, wanted.amount)
+    local sent = BuyFromShop(wanted.id, wanted.price, wanted.lot, wanted.amount, true)
     D.Finish(wanted.span, sent and "Sent" or "Refused")
 end
 
@@ -341,7 +356,7 @@ end
 local function HidePanel()
     if not panel then return end
     if panelShown then D.Event("debug", "SnackBar", "PanelHidden") end
-    panelShown = false
+    panelShown, planned = false, 0
     panel:Hide()
 end
 
@@ -363,6 +378,7 @@ function ns.UpdateStock()
         if not panel then Create(host) end
         for i, offer in ipairs(plan) do FillRow(i, offer) end
         for i = #plan + 1, #rows do rows[i]:Hide() end
+        planned = #plan
         openButton:SetShown(isNew)
         Place(host, (isNew and openButton:GetHeight() or #plan * ROW) + 2 * EDGE)
         if not panelShown then D.Event("debug", "SnackBar", "PanelShown") end
@@ -407,7 +423,22 @@ for _, name in ipairs({
 }) do
     events:RegisterEvent(name)
 end
+-- Money only changes what the buttons can afford, so the panel is not planned again.
+local function RefreshAffordability()
+    D.Count("SnackBar", "AffordRefreshes")
+    for i = 1, planned do
+        FillButton(rows[i].topUp, rows[i].topUp.offer, rows[i].topUp.amount)
+        FillButton(rows[i].extra, rows[i].extra.offer, rows[i].extra.amount)
+    end
+end
+
 events:SetScript("OnEvent", function(_, event)
+    if event == "MERCHANT_SHOW" or event == "MERCHANT_UPDATE" or event == "MERCHANT_CLOSED" then
+        shop = nil -- the next read sees the shop as it is now
+    end
+    if event == "PLAYER_MONEY" and place and panelShown and not queued and planned > 0 then
+        return RefreshAffordability()
+    end
     if event == "GOSSIP_SHOW" then
         DropOrder("Replaced")
         return Enter("dialog")

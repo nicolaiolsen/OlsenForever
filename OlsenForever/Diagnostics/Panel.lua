@@ -51,30 +51,33 @@ local function Status()
     }, s
 end
 
--- Draw diagonal lines clipped to the grey segment. Reuse them as it grows.
-local HEIGHT = 21
+-- Draw diagonal lines across the grey segment. Each runs a few pixels past the bar and is
+-- cut by the clipping frame, so the pattern seems to continue outside the box. Reuse them
+-- as it grows.
+local HEIGHT, OVERHANG = 21, 4
 local function Stripes(width)
     if bar.lossWidth == width then return end
     bar.lossWidth = width
     bar.loss:SetShown(width > 0)
-    if width > 0 then bar.loss:SetWidth(width) end
+    bar.clip:SetShown(width > 0)
+    if width > 0 then
+        bar.loss:SetWidth(width)
+        bar.clip:SetWidth(width)
+    end
     local count = 0
-    if width > 0 and bar.CreateLine then
-        for x = -HEIGHT + 5, width - 2, 7 do
-            local left, right = math.max(1, x), math.min(width - 1, x + HEIGHT)
-            if right > left then
-                count = count + 1
-                local line = bar.stripes[count]
-                if not line then
-                    line = bar:CreateLine(nil, "ARTWORK", nil, 1)
-                    line:SetThickness(2)
-                    line:SetColorTexture(0.76, 0.77, 0.80, 0.85)
-                    bar.stripes[count] = line
-                end
-                line:SetStartPoint("BOTTOMLEFT", bar, left, left - x)
-                line:SetEndPoint("BOTTOMLEFT", bar, right, right - x)
-                line:Show()
+    if width > 0 and bar.lines.CreateLine then
+        for x = -HEIGHT - OVERHANG - 2, width + OVERHANG, 7 do
+            count = count + 1
+            local line = bar.stripes[count]
+            if not line then
+                line = bar.lines:CreateLine(nil, "ARTWORK")
+                line:SetThickness(2)
+                line:SetColorTexture(0.76, 0.77, 0.80, 0.85)
+                bar.stripes[count] = line
             end
+            line:SetStartPoint("BOTTOMLEFT", bar.lines, x - OVERHANG, -OVERHANG)
+            line:SetEndPoint("BOTTOMLEFT", bar.lines, x + HEIGHT + OVERHANG, HEIGHT + OVERHANG)
+            line:Show()
         end
     end
     for i = count + 1, #bar.stripes do bar.stripes[i]:Hide() end
@@ -205,7 +208,20 @@ local function Create()
     bar.saved:SetHeight(HEIGHT)
     bar.current = bar:CreateTexture(nil, "ARTWORK")
     bar.current:SetHeight(HEIGHT)
-    bar.text = ns.Text(bar, 11, ns.TEXT)
+    -- The stripes sit in a frame the size of the grey segment that clips what it draws.
+    bar.clip = CreateFrame("Frame", nil, bar)
+    bar.clip:SetPoint("TOPLEFT")
+    bar.clip:SetHeight(HEIGHT)
+    bar.clip:SetClipsChildren(true)
+    bar.clip:Hide()
+    bar.lines = CreateFrame("Frame", nil, bar.clip)
+    bar.lines:SetPoint("TOPLEFT", bar)
+    bar.lines:SetSize(ns.PAGE_WIDTH, HEIGHT)
+    -- The label stays above the stripes.
+    local label = CreateFrame("Frame", nil, bar)
+    label:SetAllPoints()
+    label:SetFrameLevel(bar.lines:GetFrameLevel() + 1)
+    bar.text = ns.Text(label, 11, ns.TEXT)
     bar.text:SetPoint("CENTER")
     bar.text:SetShadowColor(0, 0, 0, 1)
     bar.text:SetShadowOffset(1, -1)
