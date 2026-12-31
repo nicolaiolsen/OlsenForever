@@ -78,7 +78,8 @@ function IsShiftKeyDown() return false end
 IsControlKeyDown, IsAltKeyDown = IsShiftKeyDown, IsShiftKeyDown
 STANDARD_TEXT_FONT, ITEM_CONJURED, ITEM_SPELL_TRIGGER_ONUSE, NUM_BAG_SLOTS = "font", "Conjured Item", "Use:", 4
 C_Timer = { After = function(_, fn) timers[#timers + 1] = fn end }
-C_Spell = { GetSpellName = function() return "Conjure" end }
+C_UnitAuras = { GetPlayerAuraBySpellID = noop }
+C_Spell = { GetSpellTexture = noop, GetSpellName = function() return "Conjure" end }
 
 -- The character
 local level, maxHealth, maxMana, money = 22, 1000, 1000, 100000

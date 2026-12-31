@@ -12,7 +12,7 @@ A small WoW Forever addon that shows a toast and optionally plays a sound when y
 - Buffs you already have when you log in or enter a city don't trigger an alert.
 - Sounds shared by other addons through LibSharedMedia (BigWigs, for example) can be picked too.
 
-Open the Olsen Forever window or type `/fwb` (or `/ony`) for the settings, including moving the toast.
+Open the Olsen Forever window or type `/fwb` (or `/ony`) for the settings. Use [Edit Mode](../README.md#edit-mode) to move the notification stack.
 
 ## Diagnostics
 

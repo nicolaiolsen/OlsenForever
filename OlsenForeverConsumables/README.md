@@ -27,6 +27,8 @@ A page in the auction house, under the **Olsen Forever** tab, with the consumabl
 - Wizard oils do not stack. When several auctions share a price, **Buy 1** still buys one oil at the displayed buyout, even if you have enough in the mail. If the listing or price changes before your click, check the new price and click again. If a search only returns already purchased auctions, the addon checks the price again after the usual delay. It never repeats a purchase automatically.
 - Weapon stones follow the weapons you hold: sharpening stones for blades and axes, weightstones for the rest. With two weapons of the same kind you get twice the amount. A blade and a mace get one row of each. Elemental Sharpening Stone suits both kinds, so if you pick it, it stays one row for both weapons. Shields and held-in-off-hand items do not count.
 - Shadow Oil and Frost Oil count each weapon you hold too. Wizard and mana oils are for the main hand only.
+- Mage staff scrolls appear on the auction page only with a staff equipped. You can still set their preferences in settings. Switching weapons preserves those choices.
+- Food amounts use your active Gourmand rank. For three hours of play the targets are 6 food with no points, 5 at rank 1, 4 at rank 2 and 3 at rank 3, before the usual limits and deductions. If the game does not report a rank, the addon keeps the previous estimate of one food per hour.
 - A priest who knows Divine Spirit gets no Spirit elixirs, as they do not stack.
 
 Lists: all nine classes. Settings are kept per character. Needs Auctionator.
@@ -34,6 +36,8 @@ Lists: all nine classes. Settings are kept per character. Needs Auctionator.
 **Check mail** means a submitted purchase is still uncertain. Check your inbox before retrying. See the [shared purchase rules](../README.md#auction-purchases) for the temporary retry guard.
 
 ## Diagnostics
+
+`GourmandDetected` records the first readable rank and any changes, including rank zero. `GourmandTreeScans` and `GourmandTreeReuses` count searches for the perk and reuse of its tree. `StaffScrollLooks` and `StaffScrollSkips` count the scroll groups considered and omitted by the planner.
 
 At Info level, `RankFallback` identifies the replacement item and `RanksExhausted` marks a sold-out group. `TemporaryOverridesCleared` counts temporary changes discarded at closing. `PreferenceMigration` counts old manual quantities cleared on upgrade.
 

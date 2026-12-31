@@ -11,6 +11,7 @@ local CHECK = "|TInterface\\RaidFrame\\ReadyCheck-Ready:12|t"
 local ENCHANTING = 136244 -- the icon when the spell has none
 local TRADE, CHANNELS = 2, 20 -- the game's own number for Trade, the same in every language, and how many channels to look at
 local REST = 30 -- seconds between two messages
+local SAMPLE_TIP = 10000 -- for the editor's example, while no price is known
 local SURFACE = { 13 / 255, 13 / 255, 15 / 255, 0.97 }
 local GOOD, LOW, WARN = { 0.4, 0.85, 0.45 }, { 0.95, 0.45, 0.4 }, { 1, 0.8, 0.35 }
 
@@ -19,6 +20,7 @@ local isSecret = issecretvalue or function() return false end
 local window
 local rows, steps = {}, {}
 local restUntil, ticker = 0, nil -- kept here, so that hiding the window or changing the enchant does not end the rest
+local editing = false -- the layout editor shows an example in the window's place
 
 -- The value if it is one that may be looked at and has the right type.
 local function Plain(value, kind)
@@ -173,29 +175,19 @@ local function HideTooltip()
     GameTooltip:Hide()
 end
 
-local function Restore()
-    local point = ns.char.point
-    window:ClearAllPoints()
+-- Puts the window, or the editor's stand-in for it, at a saved place or else the default one.
+local function Place(frame, point)
+    frame:ClearAllPoints()
     if type(point) == "table" and point[1] and point[2] then
-        window:SetPoint(point[1], UIParent, point[2], point[3] or 0, point[4] or 0)
+        frame:SetPoint(point[1], UIParent, point[2], point[3] or 0, point[4] or 0)
     else
-        window:SetPoint("TOPRIGHT", UIParent, "RIGHT", -40, 200)
+        frame:SetPoint("TOPRIGHT", UIParent, "RIGHT", -40, 200)
     end
 end
 
--- Remembers where the top left corner is, so that the window grows and shrinks at the bottom.
-local function StopMoving()
-    if not window.isMoving then return end
-    window.isMoving = false
-    window:StopMovingOrSizing()
-    window:SetUserPlaced(false) -- or the game would remember a place of its own
-    local left, top = window:GetLeft(), window:GetTop()
-    if left and top then ns.char.point = { "TOPLEFT", "BOTTOMLEFT", left, top } end
-    Restore()
-end
-
-local function CreateMat(i)
-    local row = CreateFrame("Frame", nil, window)
+-- A material's row, without anything to hover.
+local function DrawMat(parent, i)
+    local row = CreateFrame("Frame", nil, parent)
     row:SetSize(WIDTH - 2 * EDGE, MAT)
     row:SetPoint("TOPLEFT", EDGE, -EDGE - HEAD - STEPS - (i - 1) * MAT)
     row.icon = row:CreateTexture(nil, "ARTWORK")
@@ -207,8 +199,12 @@ local function CreateMat(i)
     row.name = Line(row, 11, UI.TEXT)
     row.name:SetPoint("LEFT", row.icon, "RIGHT", 6, 0)
     row.name:SetPoint("RIGHT", row.count, "LEFT", -6, 0)
+    return row
+end
+
+local function CreateMat(i)
+    local row = DrawMat(window, i)
     row:EnableMouse(true)
-    row:SetMouseClickEnabled(false) -- so that the window can be dragged here too
     row:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         GameTooltip:SetItemByID(self.item)
@@ -218,19 +214,28 @@ local function CreateMat(i)
     return row
 end
 
-local function CreateHead()
-    window.icon = window:CreateTexture(nil, "ARTWORK")
-    window.icon:SetSize(22, 22)
-    window.icon:SetPoint("TOPLEFT", EDGE, -EDGE)
-    window.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+-- The enchant's icon and name, with room for the x. `close` is the frame that holds the x.
+local function DrawHead(frame, close)
+    frame.icon = frame:CreateTexture(nil, "ARTWORK")
+    frame.icon:SetSize(22, 22)
+    frame.icon:SetPoint("TOPLEFT", EDGE, -EDGE)
+    frame.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
 
-    local close = CreateFrame("Button", nil, window)
     close:SetSize(22, 22)
     close:SetPoint("TOPRIGHT", -EDGE, -EDGE)
-    UI.HoverWash(close)
     local x = UI.Text(close, 14, UI.SOFT)
     x:SetPoint("CENTER")
     x:SetText("x")
+
+    frame.title = Line(frame, 14, UI.ACCENT)
+    frame.title:SetPoint("LEFT", frame.icon, "RIGHT", 6, 0)
+    frame.title:SetPoint("RIGHT", close, "LEFT", -6, 0)
+end
+
+local function CreateHead()
+    local close = CreateFrame("Button", nil, window)
+    DrawHead(window, close)
+    UI.HoverWash(close)
     close:SetScript("OnClick", function()
         HideTooltip()
         ns.Unpin()
@@ -241,26 +246,26 @@ local function CreateHead()
         GameTooltip:Show()
     end)
     close:SetScript("OnLeave", HideTooltip)
-
-    window.title = Line(window, 14, UI.ACCENT)
-    window.title:SetPoint("LEFT", window.icon, "RIGHT", 6, 0)
-    window.title:SetPoint("RIGHT", close, "LEFT", -6, 0)
 end
 
--- A step you can click to go to it.
-local function CreateStep(i)
-    local step = CreateFrame("Button", nil, window)
+local function DrawStep(step, i)
     step:SetSize(WIDTH - 2 * EDGE, STEP)
     step:SetPoint("TOPLEFT", EDGE, -EDGE - HEAD - (i - 1) * STEP)
     step.now = step:CreateTexture(nil, "BACKGROUND", nil, 2)
     step.now:SetAllPoints()
     step.now:SetColorTexture(UI.ACCENT[1], UI.ACCENT[2], UI.ACCENT[3], 0.35)
-    UI.HoverWash(step)
     step.mark = UI.Text(step, 11, UI.TEXT)
     step.mark:SetPoint("CENTER", step, "LEFT", 11, 0)
     step.name = Line(step, 11, UI.TEXT)
     step.name:SetPoint("LEFT", 24, 0)
     step.name:SetText(ns.STEPS[i])
+    return step
+end
+
+-- A step you can click to go to it.
+local function CreateStep(i)
+    local step = DrawStep(CreateFrame("Button", nil, window), i)
+    UI.HoverWash(step)
     step:SetScript("OnClick", function()
         local enchant = ns.Pinned()
         if enchant and ns.Step(enchant) ~= i then ns.SetStep(enchant, i) end
@@ -269,9 +274,8 @@ local function CreateStep(i)
 end
 
 -- Lights the step you are on and ticks the ones before it.
-local function FillSteps(enchant)
-    local current = ns.Step(enchant)
-    for i, step in ipairs(steps) do
+local function FillSteps(list, current)
+    for i, step in ipairs(list) do
         step.now:SetShown(i == current)
         step.mark:SetText(i < current and CHECK or i)
         Paint(step.mark, i == current and UI.TEXT or UI.SOFT)
@@ -285,15 +289,7 @@ local function Create()
     window:Hide()
     window:SetSize(WIDTH, 100)
     window:SetClampedToScreen(true)
-    window:SetMovable(true)
-    window:EnableMouse(true)
-    window:RegisterForDrag("LeftButton")
-    window:SetScript("OnDragStart", function()
-        window.isMoving = true
-        window:StartMoving()
-    end)
-    window:SetScript("OnDragStop", StopMoving)
-    window:SetScript("OnHide", StopMoving) -- it can go away while you drag it
+    window:EnableMouse(true) -- clicks don't go through to the world
     UI.Box(window, SURFACE)
     CreateHead()
 
@@ -304,7 +300,8 @@ local function Create()
     window.ask:SetMotionScriptsWhileDisabled(true) -- the tooltip says why it is disabled
     window.ask:SetScript("OnEnter", ShowAskTooltip)
     window.ask:SetScript("OnLeave", HideTooltip)
-    Restore()
+    window:SetAlpha(editing and 0 or 1)
+    Place(window, ns.char.point)
 end
 
 local function FillMat(row, enchant, mat)
@@ -335,18 +332,23 @@ local function FillMats(enchant)
     for i = #enchant.mats + 1, #rows do rows[i]:Hide() end
 end
 
+local function Height(enchant, tip)
+    return EDGE + HEAD + STEPS + #enchant.mats * MAT + 4 + (tip and TIP or 0) + ASK + EDGE
+end
+
 -- Puts the tip and the button below the rows and fits the height.
-local function Layout(enchant)
+local function Layout(frame, enchant, tip)
     local y = EDGE + HEAD + STEPS + #enchant.mats * MAT + 4
-    local tip = ns.Tip(enchant)
-    window.tip:SetShown(tip ~= nil)
+    frame.tip:SetShown(tip ~= nil)
     if tip then
-        window.tip:SetText("Suggested tip: " .. UI.Coins(tip))
-        window.tip:SetPoint("TOPLEFT", EDGE, -y - 2)
+        frame.tip:SetText("Suggested tip: " .. UI.Coins(tip))
+        frame.tip:ClearAllPoints()
+        frame.tip:SetPoint("TOPLEFT", EDGE, -y - 2)
         y = y + TIP
     end
-    window.ask:SetPoint("TOPLEFT", EDGE, -y)
-    window:SetHeight(y + ASK + EDGE)
+    frame.ask:ClearAllPoints()
+    frame.ask:SetPoint("TOPLEFT", EDGE, -y)
+    frame:SetHeight(Height(enchant, tip))
 end
 
 local function UpdateWindow()
@@ -359,9 +361,9 @@ local function UpdateWindow()
     if not window then Create() end
     window.icon:SetTexture(C_Spell.GetSpellTexture(enchant.spell) or ENCHANTING)
     window.title:SetText(enchant.label)
-    FillSteps(enchant)
+    FillSteps(steps, ns.Step(enchant))
     FillMats(enchant)
-    Layout(enchant)
+    Layout(window, enchant, ns.Tip(enchant))
     UpdateAsk()
     window:Show()
 end
@@ -372,6 +374,85 @@ function ns.UpdateTracker()
     UpdateWindow()
     D.Finish(span, "Done")
 end
+
+---------------------------------------------------------------- Moving, in the layout editor
+
+-- The enchant the editor's example shows: the tracked one, or else Crusader.
+local function Example()
+    local pinned = ns.Pinned()
+    return pinned or ns.CATEGORIES[2].enchants[1], pinned ~= nil
+end
+
+local function ExampleTip(enchant, isTracked)
+    return ns.Tip(enchant) or (not isTracked and SAMPLE_TIP or nil)
+end
+
+local function DrawSample(frame)
+    UI.UseAccent()
+    local sample = CreateFrame("Frame", nil, frame)
+    sample:SetPoint("TOPLEFT")
+    sample:SetWidth(WIDTH)
+    UI.Box(sample, SURFACE)
+    DrawHead(sample, CreateFrame("Frame", nil, sample))
+    sample.steps, sample.rows = {}, {}
+    for i = 1, #ns.STEPS do sample.steps[i] = DrawStep(CreateFrame("Frame", nil, sample), i) end
+    sample.tip = Line(sample, 12, UI.TEXT)
+    sample.ask = CreateFrame("Frame", nil, sample) -- looks like the button, but is none
+    sample.ask:SetSize(WIDTH - 2 * EDGE, ASK)
+    UI.Box(sample.ask, { 19 / 255, 19 / 255, 21 / 255 })
+    local label = UI.Text(sample.ask, 12, UI.TEXT)
+    label:SetPoint("CENTER")
+    label:SetText("Ask in trade chat")
+    return sample
+end
+
+-- Run again on each layout, as the tracked enchant can change in between. Reads only:
+-- it must not move a step on, or start keeping progress for the example.
+local function FillSample(sample)
+    local enchant, isTracked = Example()
+    sample.icon:SetTexture(C_Spell.GetSpellTexture(enchant.spell) or ENCHANTING)
+    sample.title:SetText(enchant.label)
+    FillSteps(sample.steps, isTracked and ns.Step(enchant) or 1)
+    for i, mat in ipairs(enchant.mats) do
+        sample.rows[i] = sample.rows[i] or DrawMat(sample, i)
+        local row = sample.rows[i]
+        if isTracked then
+            FillMat(row, enchant, mat)
+        else
+            row.icon:SetTexture(C_Item.GetItemIconByID(mat.item))
+            row.name:SetText(mat.name)
+            row.count:SetText(mat.theirs and "theirs" or "0/" .. mat.need)
+            Paint(row.count, mat.theirs and WARN or LOW)
+        end
+        row:Show()
+    end
+    for i = #enchant.mats + 1, #sample.rows do sample.rows[i]:Hide() end
+    Layout(sample, enchant, ExampleTip(enchant, isTracked))
+end
+
+OlsenForever.RegisterMover({
+    id = "Enchants",
+    label = "Enchants",
+    layout = function(frame, defaults)
+        if frame.sample then FillSample(frame.sample) end
+        local enchant, isTracked = Example()
+        frame:SetSize(WIDTH, Height(enchant, ExampleTip(enchant, isTracked)))
+        Place(frame, not defaults and ns.char.point or nil)
+    end,
+    preview = function(frame)
+        frame.sample = frame.sample or DrawSample(frame)
+        FillSample(frame.sample)
+    end,
+    -- The top left corner is kept, so that the window grows and shrinks at the bottom.
+    save = function(left, top, reset)
+        ns.char.point = not reset and { "TOPLEFT", "BOTTOMLEFT", left, top } or nil
+        if window then Place(window, ns.char.point) end
+    end,
+    active = function(on) -- the real window would be a second copy on screen
+        editing = on and true or false
+        if window then window:SetAlpha(editing and 0 or 1) end
+    end,
+})
 
 ---------------------------------------------------------------- Keeping it up to date
 

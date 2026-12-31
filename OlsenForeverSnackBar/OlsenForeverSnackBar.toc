@@ -1,9 +1,9 @@
 ## Interface: 16001, 16002
 ## Title: Olsen Forever: Snack Bar
-## Notes: Two buttons: the best food and the best drink in your bags. Shift+right-click to choose another. Never picks buff food. /snackbar for options.
+## Notes: Two buttons: the best food and the best drink in your bags. Shift+right-click to choose another. Never picks buff food. A sit button appears at campfires. /snackbar for options.
 ## Author: Olsen Forever
 ## Category: Olsen Forever
-## Version: 1.20.0
+## Version: 1.21.0
 ## DefaultState: disabled
 ## IconTexture: Interface\Icons\INV_Misc_Food_15
 ## Dependencies: OlsenForever

@@ -11,10 +11,12 @@ A small WoW Forever addon with two buttons: the best food and the best drink in 
 - **Shift+right-click** lists all the food or drink the button may use, best first. Pick one and it stays on the button, marked with a line along the top, until you run out. The top row, "Pick the best one", goes back to choosing by itself. Picks are saved per character, and the list stays closed in combat.
 - Only plain food and drink is picked: the "Use:" text may say what it restores and that you must stay seated, and nothing more. So buff food and alcohol are never picked. Food and drink are recognised by the English tooltip text, so this works on English game clients only.
 - **Stock up:** a vendor that sells food or drink gets a panel to the right of its window with the best it sells for your level. The first button buys up to the next multiple of 20, the second buys one more stack on top. Nothing is bought until you click. In the dialog of a vendor whose shop this character has opened before, the panel is there before the shop opens, and a click opens the shop and buys. A new innkeeper gets one "Stock up" button that opens the shop. Vendors that sell in lots of 5 round down, so 24 becomes 39, not 40. A row stays hidden while you carry something better, and says so when your level could use better than the vendor has.
+- **Sit button:** while you have the Campfire Nearby buff, a third button sits you down with one click. Its slot stays empty without a campfire. It can be turned off in the options.
+- **Ctrl+drag** a button onto another slot to swap them, out of combat. The order is saved for all characters. **Grow left or up** in the options starts the bar from the right, or from the bottom when vertical.
 - Nothing refreshes in combat. It updates once when the fight ends.
 
-Open the Olsen Forever window or type `/snackbar` for icon size, spacing, direction, position lock and the vendor panel.
-The bar starts unlocked so you can move it. Lock its position to use the buttons.
+Open the Olsen Forever window or type `/snackbar` for icon size, spacing, direction and the vendor panel.
+The bar starts unlocked. Drag it into place and right-click the green cover to lock it and enable the buttons. You can also press **Save** in Edit Mode to accept the current position. Empty food and drink slots show no quantity in the preview. To reposition it later, use [Edit Mode](../README.md#edit-mode).
 
 ## Diagnostics
 

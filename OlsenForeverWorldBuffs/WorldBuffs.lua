@@ -27,28 +27,29 @@ local SETTLE_TIME = 3 -- silent seconds after entering a city, while buffs load 
 local FRESH_TIME = 5 -- Well Fed older than this was already there, so it stays silent
 local TOAST_HOLD, TOAST_FADE = 2, 1
 local TOAST_HEIGHT, TOAST_SPACING = 24, 4
+local STACK_WIDTH, STACK_HEIGHT = 300, #BUFFS * (TOAST_HEIGHT + TOAST_SPACING) - TOAST_SPACING
+local DEFAULT_X, DEFAULT_Y = 0, 250 -- top middle of the stack, from the middle of the screen
 
 local isSecret = issecretvalue or function() return false end
 local db
 
 ---------------------------------------------------------------- Toast
 
-local anchor -- holds all toasts; this is what gets dragged
+local anchor -- holds all toasts
 local toasts = {}
-local moving = false
 
 local function PlaceAnchor()
     anchor:ClearAllPoints()
     anchor:SetPoint("TOP", UIParent, "CENTER", db.x, db.y)
 end
 
-local function ArrangeToasts()
+local function ArrangeToasts(list, parent)
     local y = 0
     for _, buff in ipairs(BUFFS) do
-        local toast = toasts[buff.id]
+        local toast = list[buff.id]
         if toast and toast:IsShown() then
             toast:ClearAllPoints()
-            toast:SetPoint("TOP", anchor, "TOP", 0, -y)
+            toast:SetPoint("TOP", parent, "TOP", 0, -y)
             y = y + TOAST_HEIGHT + TOAST_SPACING
         end
     end
@@ -56,33 +57,16 @@ end
 
 local function CreateAnchor()
     anchor = CreateFrame("Frame", nil, UIParent)
-    anchor:SetSize(300, #BUFFS * (TOAST_HEIGHT + TOAST_SPACING) - TOAST_SPACING)
+    anchor:SetSize(STACK_WIDTH, STACK_HEIGHT)
     anchor:SetFrameStrata("HIGH")
-    anchor:SetMovable(true)
     anchor:SetClampedToScreen(true)
     anchor:EnableMouse(false)
-    anchor:RegisterForDrag("LeftButton")
-    anchor:SetScript("OnDragStart", anchor.StartMoving)
-    anchor:SetScript("OnDragStop", function(self)
-        self:StopMovingOrSizing()
-        local x = self:GetCenter()
-        local centerX, centerY = UIParent:GetCenter()
-        db.x, db.y = x - centerX, self:GetTop() - centerY
-        PlaceAnchor()
-    end)
-
-    anchor.background = anchor:CreateTexture(nil, "BACKGROUND")
-    anchor.background:SetAllPoints()
-    anchor.background:SetColorTexture(0, 0.5, 1, 0.25)
-    anchor.background:Hide()
     PlaceAnchor()
 end
 
-local function GetToast(buff)
-    if toasts[buff.id] then return toasts[buff.id] end
-    if not anchor then CreateAnchor() end
-
-    local toast = CreateFrame("Frame", nil, anchor)
+-- The icon and the name, shared by the real toasts and the preview.
+local function DrawToast(parent, buff)
+    local toast = CreateFrame("Frame", nil, parent)
     toast:Hide()
 
     local icon = toast:CreateTexture(nil, "ARTWORK")
@@ -98,6 +82,13 @@ local function GetToast(buff)
     text:SetText(buff.toast)
 
     toast:SetSize(TOAST_HEIGHT + 6 + text:GetStringWidth(), TOAST_HEIGHT)
+    return toast
+end
+
+local function GetToast(buff)
+    if toasts[buff.id] then return toasts[buff.id] end
+    if not anchor then CreateAnchor() end
+    local toast = DrawToast(anchor, buff)
 
     local anim = toast:CreateAnimationGroup()
     local fade = anim:CreateAnimation("Alpha")
@@ -107,7 +98,7 @@ local function GetToast(buff)
     fade:SetDuration(TOAST_FADE)
     anim:SetScript("OnFinished", function()
         toast:Hide()
-        ArrangeToasts()
+        ArrangeToasts(toasts, anchor)
     end)
     toast.anim = anim
 
@@ -116,28 +107,56 @@ local function GetToast(buff)
 end
 
 local function ShowToast(buff)
-    if moving then return end -- already on screen
+    if OlsenForever.IsEditing() then return end -- the editor shows examples in its place
     local build = D.Begin("WorldBuffs", "ToastBuild")
     local toast = GetToast(buff)
     toast.anim:Stop()
     toast:Show()
-    ArrangeToasts()
+    ArrangeToasts(toasts, anchor)
     toast.anim:Play()
     D.Finish(build, "Done")
 end
 
-local function SetMoving(on)
-    if moving == on then return end
-    moving = on
-    for _, buff in ipairs(BUFFS) do
-        local toast = GetToast(buff)
-        toast.anim:Stop()
-        toast:SetShown(on)
-    end
-    ArrangeToasts()
-    anchor:EnableMouse(on)
-    anchor.background:SetShown(on)
-end
+---------------------------------------------------------------- Moving, in the layout editor
+
+OlsenForever.RegisterMover({
+    id = "WorldBuffs",
+    label = "World Buffs",
+    layout = function(frame, defaults)
+        local x, y = db.x, db.y
+        if defaults then x, y = DEFAULT_X, DEFAULT_Y end
+        frame:SetSize(STACK_WIDTH, STACK_HEIGHT)
+        frame:ClearAllPoints()
+        frame:SetPoint("TOP", UIParent, "CENTER", x, y)
+    end,
+    preview = function(frame) -- all three toasts, only drawn: no sound or animation
+        if frame.sample then return end
+        frame.sample = CreateFrame("Frame", nil, frame)
+        frame.sample:SetAllPoints()
+        local examples = {}
+        for _, buff in ipairs(BUFFS) do
+            examples[buff.id] = DrawToast(frame.sample, buff)
+            examples[buff.id]:Show()
+        end
+        ArrangeToasts(examples, frame.sample)
+    end,
+    save = function(left, top, reset)
+        if reset then
+            db.x, db.y = DEFAULT_X, DEFAULT_Y
+        else
+            local x, y = UIParent:GetCenter()
+            db.x, db.y = left + STACK_WIDTH / 2 - x, top - y
+        end
+        if anchor then PlaceAnchor() end
+    end,
+    active = function(on) -- real toasts would be a second copy on screen
+        if not on then return end
+        for _, toast in pairs(toasts) do
+            toast.anim:Stop()
+            toast:Hide()
+        end
+    end,
+})
 
 ---------------------------------------------------------------- Buff tracking
 
@@ -277,12 +296,7 @@ OlsenForever.RegisterModule(ADDON, {
             page:AddRow("Play sound"):AddSwitch(cfg, "playSound"):AddMenu(OlsenForever.SoundMenu(cfg, "sound"))
             page:AddRow("Show toast"):AddSwitch(cfg, "showToast"):AddButton("Test", function() Alert(buff) end)
         end
-        page:AddButtons({
-            function() return moving and "Lock toasts" or "Move toasts" end,
-            function() SetMoving(not moving) end,
-        })
     end,
-    onHide = function() SetMoving(false) end,
 })
 
 SLASH_OLSENFOREVERWORLDBUFFS1 = "/fwb"
@@ -294,8 +308,8 @@ SlashCmdList.OLSENFOREVERWORLDBUFFS = function() OlsenForever.Toggle(ADDON) end
 local function LoadSettings()
     OlsenForeverWorldBuffsDB = OlsenForeverWorldBuffsDB or {}
     db = OlsenForeverWorldBuffsDB
-    db.x = db.x or 0
-    db.y = db.y or 250
+    db.x = db.x or DEFAULT_X
+    db.y = db.y or DEFAULT_Y
     db.buffs = db.buffs or {}
     for _, buff in ipairs(BUFFS) do
         db.buffs[buff.id] = db.buffs[buff.id]

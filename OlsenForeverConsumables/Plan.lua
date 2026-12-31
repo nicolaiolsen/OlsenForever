@@ -26,22 +26,26 @@ end
 -- The weapons you hold: the main hand, and the off-hand if it holds a weapon (not a shield or
 -- a held-in-off-hand item).
 local function Weapons()
-    local weapons = {}
+    local weapons, staff = {}, false
     for _, slot in ipairs({ INVSLOT_MAINHAND or 16, INVSLOT_OFFHAND or 17 }) do
         local item = GetInventoryItemID("player", slot)
-        if item and select(6, C_Item.GetItemInfoInstant(item)) == (Enum.ItemClass and Enum.ItemClass.Weapon or 2) then
-            tinsert(weapons, item)
+        if item then
+            local classID, subclass = select(6, C_Item.GetItemInfoInstant(item))
+            if classID == 2 then -- weapon
+                tinsert(weapons, subclass or -1)
+                if subclass == 10 then staff = true end
+            end
         end
     end
-    return weapons
+    return weapons, staff
 end
 
 -- The weapon stone chains your weapons take, with how many weapons each: { name, weapons }.
 -- Without a weapon it is weightstones for one.
-local function StoneChains()
+local function StoneChains(weapons)
     local chains, byName = {}, {}
-    for _, weapon in ipairs(Weapons()) do
-        local name = StoneFor(weapon)
+    for _, subclass in ipairs(weapons) do
+        local name = SHARP[subclass] and "sharpStone" or "bluntStone"
         if byName[name] then
             byName[name][2] = byName[name][2] + 1
         else
@@ -169,6 +173,46 @@ local function Stack(item)
     return C_Item.GetItemMaxStackSizeByID(item) or ns.KINDS[ns.KIND_OF[item]].stack
 end
 
+local gourmandTree -- the Legacy tree with the Gourmand node, once found
+local retryGourmandAt = 0
+local gourmandRank -- the last rank recorded
+local foodPerHour -- by your rank, nil while it can't be read
+
+-- The rank of the Gourmand perk in force, or nil.
+local function ReadGourmand()
+    local perk = ns.GOURMAND
+    if not (C_Traits and C_Traits.GetTreeNodes and C_Traits.GetConfigIDByTreeID and C_Traits.GetNodeInfo) then return end
+    if gourmandTree then
+        D.Count("Consumables", "GourmandTreeReuses")
+    else
+        -- A missing tree should not turn every auction refresh into another search.
+        local now = GetTime()
+        if now < retryGourmandAt then return end
+        retryGourmandAt = now + 5
+        D.Count("Consumables", "GourmandTreeScans")
+        for _, tree in ipairs(perk.trees) do
+            for _, node in ipairs(C_Traits.GetTreeNodes(tree) or {}) do
+                if node == perk.node then gourmandTree = tree break end
+            end
+            if gourmandTree then break end
+        end
+    end
+    local config = gourmandTree and C_Traits.GetConfigIDByTreeID(gourmandTree)
+    local info = config and C_Traits.GetNodeInfo(config, perk.node)
+    local rank = info and info.maxRanks == 3 and info.activeRank
+    if rank and perk.perHour[rank] then return rank end
+end
+
+local function CheckGourmand()
+    local ok, rank = pcall(ReadGourmand)
+    if not ok then rank = nil end
+    foodPerHour = rank and ns.GOURMAND.perHour[rank]
+    if rank and rank ~= gourmandRank then
+        gourmandRank = rank
+        D.Event("info", "Consumables", "GourmandDetected", nil, rank)
+    end
+end
+
 -- Enough until the next version takes over, for at most the hours you set and at most a
 -- full stack. Weapon items count once per weapon they go on.
 local function Estimate(item, level, untilLevel, weapons)
@@ -176,7 +220,8 @@ local function Estimate(item, level, untilLevel, weapons)
     if level < MAX_LEVEL then
         hours = math.min(hours, HoursUntil(math.max(level, ns.LEVEL_OF[item]), untilLevel or MAX_LEVEL))
     end
-    local perHour = ns.KINDS[ns.KIND_OF[item]].perHour * (weapons or 1)
+    local kind = ns.KIND_OF[item]
+    local perHour = (kind == "food" and foodPerHour or ns.KINDS[kind].perHour) * (weapons or 1)
     local amount = math.max(math.ceil(hours * perHour - 0.001), 1)
     return math.min(amount, Stack(item))
 end
@@ -349,27 +394,35 @@ local function Names()
         tinsert(names, name)
     end
     for _, name in ipairs(ns.ORDER) do
-        if not seen[name] and CanUse(Chain(name)) then tinsert(names, name) end
+        -- Both stone chains are usable by every class. LookAtAll already read both hands.
+        if not seen[name] and (name == "stone" or CanUse(Chain(name))) then tinsert(names, name) end
     end
     return names
 end
 
 -- Weapon stones get a look per kind of stone your weapons take, attack oils count each weapon.
--- Spell oils stay at one, for the main hand.
+-- Spell oils stay at one, for the main hand. Without a staff, staff scrolls are left out of
+-- every list, whatever your settings say.
 local function LookAtAll(level, price, coming)
     D.Count("Consumables", "SelectionPasses")
     price = price or Prices()
-    local looks, weapons = {}, math.max(#Weapons(), 1)
+    local weapons, staff = Weapons()
+    local looks, scrolls, skipped = {}, 0, 0
     for _, name in ipairs(Names()) do
         local chain = ns.CHAINS[name]
         if name == "stone" then
-            for _, stone in ipairs(StoneChains()) do tinsert(looks, Look(name, level, price, coming, stone[1], stone[2])) end
-        elseif chain and chain.kind == "oil" and chain.side == "attack" then
-            tinsert(looks, Look(name, level, price, coming, nil, weapons))
+            for _, stone in ipairs(StoneChains(weapons)) do tinsert(looks, Look(name, level, price, coming, stone[1], stone[2])) end
+        elseif chain.kind == "scroll" and not staff then
+            skipped = skipped + 1
+        elseif chain.kind == "oil" and chain.side == "attack" then
+            tinsert(looks, Look(name, level, price, coming, nil, math.max(#weapons, 1)))
         else
+            if chain.kind == "scroll" then scrolls = scrolls + 1 end
             tinsert(looks, Look(name, level, price, coming))
         end
     end
+    if scrolls > 0 then D.Count("Consumables", "StaffScrollLooks", scrolls) end
+    if skipped > 0 then D.Count("Consumables", "StaffScrollSkips", skipped) end
     return looks
 end
 
@@ -627,6 +680,7 @@ function ns.Lists(view, open, market)
     local level, price = UnitLevel("player"), Prices()
     local coming = view == "coming"
     local looks, side, now
+    CheckGourmand()
     repeat
         looks = LookAtAll(level, price, coming)
         side = ns.Groups(level, looks, not coming)

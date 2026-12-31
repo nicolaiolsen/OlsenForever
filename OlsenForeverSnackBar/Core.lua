@@ -1,8 +1,9 @@
--- The two buttons, their layout, and the events. Nothing refreshes in combat:
+-- The two buttons, the sit button, their layout, and the events. Nothing refreshes in combat:
 -- one update runs when it ends.
 local _, ns = ...
 
-local DEFAULTS = { size = 36, spacing = 4, vertical = false, locked = false, stock = true }
+local DEFAULTS = { size = 36, spacing = 4, vertical = false, locked = false, stock = true, sit = true, reverse = false }
+local CAMPFIRE = 1283391 -- the "Campfire Nearby" buff
 local MAX_RETRIES = 10
 local PAUSE = 0.5 -- seconds before the same button eats or drinks again
 
@@ -29,6 +30,7 @@ local function ShowTooltip(self)
         GameTooltip:AddLine("Shift+left-click: " .. self.conjureName, 0.05, 0.82, 0.62)
     end
     GameTooltip:AddLine("Shift+right-click: Choose " .. (self.kind == "food" and "Food" or "Drink"), 0.05, 0.82, 0.62)
+    GameTooltip:AddLine("Ctrl+drag: Move", 0.05, 0.82, 0.62)
     if self.mark:IsShown() then
         GameTooltip:AddLine("You picked this one", 0.7, 0.7, 0.7)
     end
@@ -82,6 +84,7 @@ local function CreateSnackButton(name, kind, emptyIcon, emptyText, conjureSpell)
     b:RegisterForClicks("AnyUp")
     b:SetAttribute("useOnKeyDown", false)
     b:SetAttribute("shift-type2", "") -- opens the list instead of eating or drinking
+    b:SetAttribute("ctrl-type1", "") -- Ctrl+drag moves the button, so Ctrl+click does nothing
     b.kind, b.emptyIcon, b.emptyText, b.conjureSpell = kind, emptyIcon, emptyText, conjureSpell
 
     local border = b:CreateTexture(nil, "BACKGROUND")
@@ -123,6 +126,56 @@ end
 
 local foodButton = CreateSnackButton("OlsenForeverSnackBarFood", "food", "Interface\\Icons\\INV_Misc_Food_15", "No usable food", 587)
 local drinkButton = CreateSnackButton("OlsenForeverSnackBarDrink", "drink", "Interface\\Icons\\INV_Drink_07", "No usable drink", 5504)
+
+-- Shown only while a campfire is nearby: click to sit. Not a secure button, so it can show and
+-- hide in combat too. Its slot stays empty while it is hidden, so the other buttons never move.
+local sitButton = CreateFrame("Button", "OlsenForeverSnackBarSit", bar)
+sitButton.kind = "sit"
+sitButton:RegisterForClicks("AnyUp")
+sitButton:Hide()
+do
+    local border = sitButton:CreateTexture(nil, "BACKGROUND")
+    border:SetAllPoints()
+    border:SetColorTexture(0, 0, 0, 1)
+    sitButton.icon = sitButton:CreateTexture(nil, "ARTWORK")
+    sitButton.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    sitButton.icon:SetTexture(C_Spell.GetSpellTexture(CAMPFIRE) or "Interface\\Icons\\Spell_Fire_Fire")
+    local hover = sitButton:CreateTexture(nil, "HIGHLIGHT")
+    hover:SetAllPoints(sitButton.icon)
+    hover:SetColorTexture(1, 1, 1, 0.12)
+end
+sitButton:SetScript("OnClick", function()
+    ns.HideList()
+    if IsControlKeyDown() then return end -- Ctrl+drag moves it
+    DoEmote("SIT")
+end)
+sitButton:SetScript("OnEnter", function(self)
+    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+    GameTooltip:SetText("Sit")
+    GameTooltip:AddLine("Ctrl+drag: Move", 0.05, 0.82, 0.62)
+    GameTooltip:AddLine("A campfire is nearby", 0.7, 0.7, 0.7)
+    GameTooltip:Show()
+end)
+sitButton:SetScript("OnLeave", HideTooltip)
+
+local function UpdateSit()
+    local on = ns.db and ns.db.sit and C_UnitAuras.GetPlayerAuraBySpellID(CAMPFIRE) ~= nil
+    sitButton:SetShown(on and true or false)
+end
+ns.UpdateSit = UpdateSit
+
+local BUTTONS = { food = foodButton, drink = drinkButton, sit = sitButton }
+local KINDS = { "food", "drink", "sit" } -- the default order
+local SLOTS = #KINDS
+
+-- 0 for the first slot. The order is saved by kind; Reverse order flips it.
+local function SlotOf(kind)
+    local db = ns.db
+    for i, k in ipairs(db.order) do
+        if k == kind then return db.reverse and SLOTS - i or i - 1 end
+    end
+    return 0
+end
 
 -- Mages: Shift+left-click conjures. The spell is cast by name, without a rank, so the game
 -- always uses the highest rank known.
@@ -180,32 +233,44 @@ ns.Pixel = Pixel
 -- What the last layout was made from. Nothing is moved again while all of it is the same.
 local laid = {}
 
+-- The width and height of all the slots together, the sit slot included.
+local function BarSize(px)
+    local db = ns.db
+    local size, long = db.size * px, (db.size * SLOTS + db.spacing * (SLOTS - 1)) * px
+    if db.vertical then return size, long end
+    return long, size
+end
+
+-- Never moved: a bit below the middle of the screen.
+local function DefaultPosition(px)
+    return math.floor(UIParent:GetWidth() / px / 2), math.floor(UIParent:GetHeight() / px * 0.35)
+end
+
 local function Layout(force)
     local db, px = ns.db, Pixel()
     local width, height = UIParent:GetWidth(), UIParent:GetHeight() -- the default position uses them
+    local order = table.concat(db.order, ",")
     if not force and laid.done and laid.size == db.size and laid.spacing == db.spacing
         and laid.vertical == db.vertical and laid.locked == db.locked and laid.x == db.x and laid.y == db.y
-        and laid.px == px and laid.width == width and laid.height == height then
+        and laid.px == px and laid.width == width and laid.height == height
+        and laid.order == order and laid.reverse == db.reverse then
         D.Count("SnackBar", "LayoutSkips")
         return
     end
     laid.done, laid.size, laid.spacing, laid.vertical, laid.locked = true, db.size, db.spacing, db.vertical, db.locked
     laid.x, laid.y, laid.px, laid.width, laid.height = db.x, db.y, px, width, height
+    laid.order, laid.reverse = order, db.reverse
     D.Count("SnackBar", "LayoutRuns")
     local size, step = db.size * px, (db.size + db.spacing) * px
-    local long = size + step
 
-    bar:SetSize(db.vertical and size or long, db.vertical and long or size)
+    bar:SetSize(BarSize(px))
     bar:ClearAllPoints()
     local x, y = db.x, db.y
-    if not x or not y then -- never moved: a bit below the middle of the screen
-        x = math.floor(UIParent:GetWidth() / px / 2)
-        y = math.floor(UIParent:GetHeight() / px * 0.35)
-    end
+    if not x or not y then x, y = DefaultPosition(px) end
     bar:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", x * px, y * px)
 
-    for i, b in ipairs({ foodButton, drinkButton }) do
-        local offset = (i - 1) * step
+    for kind, b in pairs(BUTTONS) do
+        local offset = SlotOf(kind) * step
         b:SetSize(size, size)
         b:ClearAllPoints()
         b:SetPoint("TOPLEFT", bar, "TOPLEFT", db.vertical and 0 or offset, db.vertical and -offset or 0)
@@ -217,7 +282,91 @@ local function Layout(force)
 end
 
 -------------------------------------------------------------------------------
--- Mover: covers the buttons while unlocked
+-- Re-arranging: Ctrl+drag a button onto another slot to swap them. Out of combat only.
+-------------------------------------------------------------------------------
+local dragKind -- the kind being dragged, while a drag is on
+
+-- The slot under the cursor, 0 for the first, or nil when the cursor is off the bar.
+local function SlotAtCursor()
+    local left, top = bar:GetLeft(), bar:GetTop()
+    if not left or not top then return end
+    local scale = bar:GetEffectiveScale()
+    local x, y = GetCursorPosition()
+    x, y = x / scale - left, top - y / scale
+    local px = Pixel()
+    local size, step = ns.db.size * px, (ns.db.size + ns.db.spacing) * px
+    local along, across = x, y
+    if ns.db.vertical then along, across = y, x end
+    if across < 0 or across > size or along < 0 then return end
+    local slot = math.floor(along / step)
+    if slot >= SLOTS or along - slot * step > size then return end
+    return slot
+end
+
+local function KindAtSlot(slot)
+    for kind in pairs(BUTTONS) do
+        if SlotOf(kind) == slot then return kind end
+    end
+end
+
+-- Marks the slot the dragged button would swap with.
+local drop = CreateFrame("Frame", nil, bar)
+drop:SetFrameLevel(bar:GetFrameLevel() + 15)
+drop:Hide()
+local dropTint = drop:CreateTexture(nil, "OVERLAY")
+dropTint:SetAllPoints()
+
+local function EndDrag()
+    if not dragKind then return end
+    BUTTONS[dragKind]:SetAlpha(1)
+    dragKind = nil
+    drop:Hide()
+    bar:SetScript("OnUpdate", nil)
+end
+
+local function FollowCursor()
+    local slot = SlotAtCursor()
+    local kind = slot and KindAtSlot(slot)
+    if not kind or kind == dragKind then
+        drop:Hide()
+        return
+    end
+    drop:ClearAllPoints()
+    drop:SetAllPoints(BUTTONS[kind])
+    dropTint:SetColorTexture(UI.ACCENT[1], UI.ACCENT[2], UI.ACCENT[3], 0.45)
+    drop:Show()
+end
+
+local function OnDragStart(self)
+    if InCombatLockdown() or not IsControlKeyDown() or not ns.db.locked then return end
+    ns.HideList()
+    GameTooltip:Hide()
+    dragKind = self.kind
+    self:SetAlpha(0.4)
+    bar:SetScript("OnUpdate", FollowCursor)
+end
+
+local function OnDragStop()
+    if not dragKind then return end
+    local from, slot = dragKind, SlotAtCursor()
+    local to = slot and KindAtSlot(slot)
+    EndDrag()
+    if not to or to == from or InCombatLockdown() then return end
+    local order = ns.db.order
+    for i, k in ipairs(order) do
+        if k == from then order[i] = to elseif k == to then order[i] = from end
+    end
+    Layout()
+end
+
+for _, b in pairs(BUTTONS) do
+    b:RegisterForDrag("LeftButton")
+    b:SetScript("OnDragStart", OnDragStart)
+    b:SetScript("OnDragStop", OnDragStop)
+end
+
+-------------------------------------------------------------------------------
+-- Mover: covers the buttons until first placed. Later moves are made in the layout editor.
 -------------------------------------------------------------------------------
 local mover = CreateFrame("Frame", nil, bar)
 ns.mover = mover
@@ -253,7 +402,6 @@ mover:SetScript("OnMouseUp", function(_, button)
     if button == "RightButton" then
         ns.db.locked = true
         ns.Update()
-        ns.RefreshOptions()
     end
 end)
 mover:SetScript("OnEnter", function(self)
@@ -264,6 +412,93 @@ mover:SetScript("OnEnter", function(self)
     GameTooltip:Show()
 end)
 mover:SetScript("OnLeave", HideTooltip)
+
+-------------------------------------------------------------------------------
+-- Layout editor
+-------------------------------------------------------------------------------
+-- The three slots as large and as far apart as the real buttons, the sit slot dimmed.
+-- Only drawn: nothing to click.
+local function FillPreview(sample)
+    local px = Pixel()
+    local size, step = ns.db.size * px, (ns.db.size + ns.db.spacing) * px
+    for i, kind in ipairs(KINDS) do
+        local button = BUTTONS[kind]
+        local slot = sample.slots[i]
+        if not slot then
+            slot = {
+                border = sample:CreateTexture(nil, "BACKGROUND"),
+                icon = sample:CreateTexture(nil, "ARTWORK"),
+                count = sample:CreateFontString(nil, "OVERLAY"),
+            }
+            slot.border:SetColorTexture(0, 0, 0, 1)
+            slot.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+            slot.count:SetFont(STANDARD_TEXT_FONT, 12, "OUTLINE")
+            sample.slots[i] = slot
+        end
+        local offset = SlotOf(kind) * step
+        slot.border:ClearAllPoints()
+        slot.border:SetPoint("TOPLEFT", sample, "TOPLEFT", ns.db.vertical and 0 or offset, ns.db.vertical and -offset or 0)
+        slot.border:SetSize(size, size)
+        slot.icon:ClearAllPoints()
+        slot.icon:SetPoint("TOPLEFT", slot.border, px, -px)
+        slot.icon:SetPoint("BOTTOMRIGHT", slot.border, -px, px)
+        slot.count:ClearAllPoints()
+        slot.count:SetPoint("BOTTOMRIGHT", slot.border, -2, 2)
+        if kind == "sit" then
+            slot.icon:SetTexture(button.icon:GetTexture())
+            slot.icon:SetAlpha(0.4)
+            slot.border:SetAlpha(0.4)
+            slot.count:SetText("")
+        else
+            slot.icon:SetTexture(button.itemID and C_Item.GetItemIconByID(button.itemID) or button.emptyIcon)
+            slot.count:SetText(button.itemID and C_Item.GetItemCount(button.itemID) or "")
+        end
+    end
+end
+
+if OlsenForever.RegisterMover then
+    OlsenForever.RegisterMover({
+        id = "SnackBar",
+        label = "Snack Bar",
+        layout = function(frame, defaults)
+            local px = Pixel()
+            local x, y = ns.db.x, ns.db.y
+            if defaults or not x or not y then x, y = DefaultPosition(px) end
+            frame:SetSize(BarSize(px))
+            frame:ClearAllPoints()
+            frame:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", x * px, y * px)
+            if frame.sample then FillPreview(frame.sample) end
+        end,
+        preview = function(frame)
+            if not frame.sample then
+                frame.sample = CreateFrame("Frame", nil, frame)
+                frame.sample:SetAllPoints()
+                frame.sample.slots = {}
+            end
+            FillPreview(frame.sample)
+        end,
+        save = function(left, top, reset)
+            local px = Pixel()
+            if reset then
+                ns.db.x, ns.db.y = nil, nil
+            else
+                ns.db.x, ns.db.y = math.floor(left / px + 0.5), math.floor(top / px + 0.5)
+            end
+            ns.db.locked = true -- placed, so the buttons work
+            ns.Update()
+        end,
+        -- See-through, not hidden: that is allowed even if combat has begun.
+        active = function(on, saved)
+            if on then ns.HideList() end
+            -- Accepting the default placement keeps its screen-relative positioning.
+            if saved and not ns.db.locked then
+                ns.db.locked = true
+                ns.Update()
+            end
+            bar:SetAlpha(on and 0 or 1)
+        end,
+    })
+end
 
 -------------------------------------------------------------------------------
 -- Updates
@@ -305,6 +540,16 @@ local function LoadSettings()
     for key, value in pairs(DEFAULTS) do
         if db[key] == nil then db[key] = value end
     end
+    -- The order of the slots by kind: each kind once, or back to the default.
+    local valid = type(db.order) == "table" and #db.order == SLOTS
+    if valid then
+        local seen = {}
+        for _, kind in ipairs(db.order) do
+            if not BUTTONS[kind] or seen[kind] then valid = false end
+            seen[kind] = true
+        end
+    end
+    if not valid then db.order = { unpack(KINDS) } end
     ns.db = db
     OlsenForeverSnackBarCharDB = OlsenForeverSnackBarCharDB or {}
     ns.picked = OlsenForeverSnackBarCharDB -- food, drink: the item IDs this character picked; vendors: see Stock.lua
@@ -330,10 +575,15 @@ events:SetScript("OnEvent", function(self, event)
         end
         -- Some UI addons change the scale directly, which fires no event.
         hooksecurefunc(UIParent, "SetScale", function() Queue(0.3) end)
+        self:RegisterUnitEvent("UNIT_AURA", "player")
         ns.Update()
+        UpdateSit()
         OlsenForever.Diagnostics.Ready("SnackBar", started)
+    elseif event == "UNIT_AURA" then
+        UpdateSit() -- also in combat
     elseif event == "PLAYER_REGEN_DISABLED" then
         StopDrag() -- the last moment the bar can still be moved
+        EndDrag() -- and the buttons re-arranged
         ns.HideList()
     elseif not InCombatLockdown() then
         D.Count("SnackBar", "UseRefresh")

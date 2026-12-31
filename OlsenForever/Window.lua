@@ -228,8 +228,10 @@ local function CreateWindow()
     close:SetScript("OnClick", function() window:Hide() end)
 
     -- Dev mode: a reload button in the header, and the window comes back after a reload.
+    local edit = ns.CreateButton(window, 80, "Edit Mode", function() ns.OpenEditMode() end)
+    edit:SetPoint("RIGHT", close, "LEFT", -6, 0)
     devReload = ns.CreateButton(window, 80, "Reload UI", function() ReloadUI() end)
-    devReload:SetPoint("RIGHT", close, "LEFT", -6, 0)
+    devReload:SetPoint("RIGHT", edit, "LEFT", -6, 0)
     devReload:SetShown(OlsenForeverDB.devMode == true)
 
     reload = ns.CreateButton(window, SIDEBAR - 24, "Reload to apply", function() ReloadUI() end)
@@ -247,6 +249,10 @@ end
 
 -- Opens the window, on the tab of `addon` if given. Closes it if it is already there.
 function OlsenForever.Toggle(addon)
+    if OlsenForever.IsEditing() then
+        print("Olsen Forever: Save or cancel Edit Mode first.")
+        return
+    end
     if not window then CreateWindow() end
     if window:IsShown() and (not addon or addon == current) then
         window:Hide()
@@ -257,10 +263,26 @@ function OlsenForever.Toggle(addon)
     window:Show()
 end
 
+-- Edit Mode sets the window aside and brings it back. True if it was open.
+function ns.HideWindow()
+    if not (window and window:IsShown()) then return false end
+    window:Hide()
+    return true
+end
+
+function ns.ShowWindow()
+    window:Show()
+end
+
 SLASH_OLSENFOREVER1 = "/of"
 SLASH_OLSENFOREVER2 = "/olsen"
 SlashCmdList.OLSENFOREVER = function(text)
-    if not ns.DiagnosticsCommand(text or "") then OlsenForever.Toggle() end
+    text = text or ""
+    if text:lower():match("^%s*edit%s*$") then
+        ns.OpenEditMode()
+    elseif not ns.DiagnosticsCommand(text) then
+        OlsenForever.Toggle()
+    end
 end
 
 ---------------------------------------------------------------- Minimap icon

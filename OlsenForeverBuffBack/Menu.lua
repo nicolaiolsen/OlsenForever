@@ -1,7 +1,7 @@
 -- The Buff Back tab in the Olsen Forever window, and startup.
 local ADDON, ns = ...
 
-local DEFAULTS = { x = 200, y = -40, seconds = 5, playSound = true, sound = "BigWigs: Info", group = true, trades = true, timerBar = true }
+local DEFAULTS = { x = ns.DEFAULT_X, y = ns.DEFAULT_Y, seconds = 5, playSound = true, sound = "BigWigs: Info", group = true, trades = true, timerBar = true }
 local SECONDS = { 3, 5, 8, 10, 15 }
 
 ---------------------------------------------------------------- Test
@@ -12,7 +12,10 @@ local function Test()
         print("Buff Back: toasts only work out of combat.")
         return
     end
-    ns.StopMoving()
+    if ns.IsSuspended() then
+        print("Buff Back: off while you are in a raid.")
+        return
+    end
     local ranks = ns.ReturnBuff()
     local id = ranks and ranks[1] or 1243 -- Power Word: Fortitude
     local _, class = UnitClass("player")
@@ -54,33 +57,18 @@ local function SecondsMenu(root)
     end
 end
 
-local function MoveLabel()
-    return ns.IsMoving() and "Lock toasts" or "Move toasts"
-end
-
-local function ToggleMoving()
-    if InCombatLockdown() then return end
-    ns.SetMoving(not ns.IsMoving())
-end
-
-local RefreshPage = OlsenForever.RegisterModule(ADDON, {
+OlsenForever.RegisterModule(ADDON, {
     build = function(page)
         page:AddRow("Buff when you click the name"):AddMenu(BuffMenu)
         page:AddRow("Time on screen"):AddMenu(SecondsMenu)
         page:AddRow("Play sound"):AddSwitch(ns.db, "playSound")
         page:AddRow("Sound"):AddMenu(OlsenForever.SoundMenu(ns.db, "sound"))
-        page:AddRow("Also show party and raid members"):AddSwitch(ns.db, "group")
+        page:AddRow("Also show party members"):AddSwitch(ns.db, "group")
         page:AddRow("Show after trades"):AddSwitch(ns.db, "trades")
         page:AddRow("Show timer bar"):AddSwitch(ns.db, "timerBar")
-        page:AddButtons({ "Test", Test }, { MoveLabel, ToggleMoving })
+        page:AddButtons({ "Test", Test })
     end,
-    onHide = function() ns.StopMoving() end,
 })
-
-function ns.StopMoving()
-    ns.SetMoving(false)
-    RefreshPage()
-end
 
 SLASH_OLSENFOREVERBUFFBACK1 = "/fbb"
 SlashCmdList.OLSENFOREVERBUFFBACK = function() OlsenForever.Toggle(ADDON) end

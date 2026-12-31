@@ -13,14 +13,18 @@ local FILL = { 8 / 255, 8 / 255, 10 / 255 }
 local SLIDE, FADE_IN, FADE_OUT = 24, 0.25, 0.6
 local THANK_ICON = 134411 -- INV_Misc_Ribbon_01
 local CAST_WAIT = 3 -- seconds after a click in which our cast counts as the answer
+local STACK = MAX_TOASTS * (HEIGHT + SPACING) - SPACING -- the height of a full stack
 
-local anchor, mover
+ns.DEFAULT_X, ns.DEFAULT_Y = 200, -40 -- top left corner, from the middle of the screen
+
+local anchor
+local places -- buff button places on the toasts that are up
 local toasts = {}
 
 ---------------------------------------------------------------- Position
 
-local function Width()
-    return WIDTH + ICON_STEP * math.max(#ns.OfferedBuffs() - 1, 0)
+local function Width(offered)
+    return WIDTH + ICON_STEP * math.max(#(offered or ns.OfferedBuffs()) - 1, 0)
 end
 
 local function PlaceAnchor()
@@ -30,61 +34,10 @@ end
 
 local function CreateAnchor()
     anchor = CreateFrame("Frame", nil, UIParent)
-    anchor:SetSize(WIDTH, MAX_TOASTS * (HEIGHT + SPACING) - SPACING)
+    anchor:SetSize(Width(), STACK)
+    anchor:SetClampedToScreen(true)
     anchor:SetFrameStrata("HIGH")
     PlaceAnchor()
-end
-
--- A separate frame is dragged, and its place copied over.
-local function StopDrag()
-    if not mover.dragging then return end
-    mover.dragging = false
-    mover:StopMovingOrSizing()
-    local x, y = UIParent:GetCenter()
-    ns.db.x, ns.db.y = mover:GetLeft() - x, mover:GetTop() - y
-    if anchor and not InCombatLockdown() then PlaceAnchor() end
-end
-
-local function CreateMover()
-    mover = CreateFrame("Frame", nil, UIParent)
-    mover:Hide()
-    mover:SetSize(WIDTH, MAX_TOASTS * (HEIGHT + SPACING) - SPACING)
-    mover:SetFrameStrata("DIALOG")
-    mover:SetMovable(true)
-    mover:SetClampedToScreen(true)
-    mover:EnableMouse(true)
-    mover:RegisterForDrag("LeftButton")
-    mover:SetScript("OnDragStart", function(self)
-        self.dragging = true
-        self:StartMoving()
-    end)
-    mover:SetScript("OnDragStop", StopDrag)
-    mover:SetScript("OnHide", StopDrag)
-
-    local tint = mover:CreateTexture(nil, "BACKGROUND")
-    tint:SetAllPoints()
-    tint:SetColorTexture(0.05, 0.82, 0.62, 0.35)
-    local text = mover:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-    text:SetPoint("CENTER")
-    text:SetText("Buff toasts: drag to move")
-end
-
-function ns.IsMoving()
-    return mover ~= nil and mover:IsShown()
-end
-
-function ns.SetMoving(on)
-    if not mover then
-        if not on then return end
-        CreateMover()
-    end
-    if on then
-        ns.HideToasts("Moved")
-        mover:SetWidth(Width())
-        mover:ClearAllPoints()
-        mover:SetPoint("TOPLEFT", UIParent, "CENTER", ns.db.x, ns.db.y)
-    end
-    mover:SetShown(on)
 end
 
 ---------------------------------------------------------------- One toast
@@ -341,21 +294,37 @@ local function CreateBuffButton(toast, number)
     return button
 end
 
--- One button for each buff you can give, and a toast wide enough for them.
+local function StackShown()
+    for _, toast in ipairs(toasts) do
+        if toast:IsShown() then return true end
+    end
+    return false
+end
+
+-- One button for each buff you can give, and a toast wide enough for them. The width and the
+-- button places only change while no toast is up: a stack clamped to the screen's edge would
+-- otherwise slide under the mouse. Extra buttons wait until the stack clears.
 local function Arrange(toast)
     local offered = ns.OfferedBuffs()
-    toast:SetWidth(Width())
-    toast.timerWidth = Width() - HEIGHT - toast.px
-    for i, ranks in ipairs(offered) do
+    if not StackShown() then
+        places = math.max(#offered, 1)
+        local width = Width(offered)
+        if anchor:GetWidth() ~= width then anchor:SetWidth(width) end
+    end
+    local width, count = anchor:GetWidth(), math.min(#offered, places)
+    toast:SetWidth(width)
+    toast.timerWidth = width - HEIGHT - toast.px
+    for i = 1, count do
+        local ranks = offered[i]
         local button = toast.buffButtons[i] or CreateBuffButton(toast, i)
         button.ranks = ranks
         button.icon:SetTexture(C_Spell.GetSpellTexture(ranks[1]))
         button:ClearAllPoints()
-        button:SetPoint("TOPRIGHT", toast.thank, "TOPLEFT", -(#offered - i) * ICON_STEP, 0)
+        button:SetPoint("TOPRIGHT", toast.thank, "TOPLEFT", -(places - i) * ICON_STEP, 0)
         button:Show()
     end
-    for i = #offered + 1, #toast.buffButtons do toast.buffButtons[i]:Hide() end
-    toast.cast:SetPoint("BOTTOMRIGHT", toast.thank, "BOTTOMLEFT", -#offered * ICON_STEP, 0)
+    for i = count + 1, #toast.buffButtons do toast.buffButtons[i]:Hide() end
+    toast.cast:SetPoint("BOTTOMRIGHT", toast.thank, "BOTTOMLEFT", count > 0 and -places * ICON_STEP or 0, 0)
 end
 
 -- Grey with a check for what you just gave, grey with an arrow for what they have better, and the
@@ -404,17 +373,14 @@ local function AddAnimations(toast)
     toast.intro, toast.fade = intro, fade
 end
 
-local function CreateToast(slot)
-    if not anchor then CreateAnchor() end
-    local toast = CreateFrame("Frame", nil, anchor)
-    toast:Hide()
+-- Everything on a toast that can't be clicked: shared by the real ones and the preview.
+-- Like AES's loot roll bars: the icon in a box of its own, then a dark box with the
+-- timer along its bottom, both with a thin black border.
+local function DrawToast(toast, slot)
     toast:SetSize(WIDTH, HEIGHT)
-    toast.buffButtons, toast.refused, toast.wait = {}, {}, 0
     -- Each toast keeps its place, so none moves away under the mouse.
     toast:SetPoint("TOPLEFT", 0, -(slot - 1) * (HEIGHT + SPACING))
 
-    -- Like AES's loot roll bars: the icon in a box of its own, then a dark box with the
-    -- timer along its bottom, both with a thin black border.
     local px = Pixel()
     local lift = TIMER * px / 2
     toast.px, toast.lift = px, lift
@@ -442,19 +408,6 @@ local function CreateToast(slot)
     toast.timer:SetHeight(TIMER * px)
     toast.timer:SetTexture(BarTexture())
 
-    toast.thank = CreateButton(toast, ThankAction, ThankTooltip)
-    toast.thank:SetPoint("TOPRIGHT")
-    toast.thank:SetPoint("BOTTOMRIGHT")
-    toast.thank:SetWidth(HEIGHT)
-    toast.thankIcon = CreateIcon(toast.thank, ACTION_ICON)
-    toast.thankIcon.back:SetPoint("CENTER", 0, lift)
-    toast.thankIcon:SetTexture(THANK_ICON)
-    toast.thankCheck = CreateCheck(toast.thank, toast.thankIcon)
-
-    toast.cast = CreateButton(toast, CastAction, CastTooltip)
-    toast.cast:SetPoint("TOPLEFT")
-    toast.cast:SetPoint("BOTTOMRIGHT", toast.thank, "BOTTOMLEFT")
-
     -- Two lines of text beside the icon, moved up a little to make room for the timer.
     local textWidth = WIDTH - 2 * HEIGHT - ACTION_ICON - 2 * TEXT_GAP
     toast.nameText = CreateText(toast, 13)
@@ -464,6 +417,27 @@ local function CreateToast(slot)
     toast.buffText:SetPoint("TOPLEFT", plate, "RIGHT", TEXT_GAP, lift - 1)
     toast.buffText:SetWidth(textWidth)
     toast.buffText:SetTextColor(0.7, 0.7, 0.7)
+end
+
+local function CreateToast(slot)
+    if not anchor then CreateAnchor() end
+    local toast = CreateFrame("Frame", nil, anchor)
+    toast:Hide()
+    toast.buffButtons, toast.refused, toast.wait = {}, {}, 0
+    DrawToast(toast, slot)
+
+    toast.thank = CreateButton(toast, ThankAction, ThankTooltip)
+    toast.thank:SetPoint("TOPRIGHT")
+    toast.thank:SetPoint("BOTTOMRIGHT")
+    toast.thank:SetWidth(HEIGHT)
+    toast.thankIcon = CreateIcon(toast.thank, ACTION_ICON)
+    toast.thankIcon.back:SetPoint("CENTER", 0, toast.lift)
+    toast.thankIcon:SetTexture(THANK_ICON)
+    toast.thankCheck = CreateCheck(toast.thank, toast.thankIcon)
+
+    toast.cast = CreateButton(toast, CastAction, CastTooltip)
+    toast.cast:SetPoint("TOPLEFT")
+    toast.cast:SetPoint("BOTTOMRIGHT", toast.thank, "BOTTOMLEFT")
 
     AddAnimations(toast)
     toast:SetScript("OnUpdate", OnUpdate)
@@ -498,9 +472,19 @@ function ns.RefreshToasts()
     D.Finish(refresh, "Done")
 end
 
+-- The class colour on the icon's border, the timer and the name.
+local function Colour(toast, class)
+    local color = class and RAID_CLASS_COLORS[class]
+    local r, g, b = 1, 1, 1
+    if color then r, g, b = color.r, color.g, color.b end
+    for _, line in ipairs(toast.iconBorder) do line:SetColorTexture(r, g, b, 1) end
+    toast.timer:SetVertexColor(r, g, b, 0.9)
+    toast.nameText:SetTextColor(r, g, b)
+end
+
 -- Returns what happened, for diagnostics.
 local function BuildToast(info)
-    if InCombatLockdown() or ns.IsMoving() then return "Suppressed" end
+    if InCombatLockdown() or OlsenForever.IsEditing() or ns.IsSuspended() then return "Suppressed" end
     if IsDone(info.name) then
         D.Event("debug", "BuffBack", "SuppressedDone")
         return "Suppressed"
@@ -537,13 +521,8 @@ local function BuildToast(info)
     wipe(toast.refused)
     Arrange(toast)
 
-    local color = info.class and RAID_CLASS_COLORS[info.class]
-    local r, g, b = 1, 1, 1
-    if color then r, g, b = color.r, color.g, color.b end
-    for _, line in ipairs(toast.iconBorder) do line:SetColorTexture(r, g, b, 1) end
-    toast.timer:SetVertexColor(r, g, b, 0.9)
+    Colour(toast, info.class)
     PaintTimer(toast)
-    toast.nameText:SetTextColor(r, g, b)
     toast.nameText:SetText(info.name)
     toast.buffText:SetText(info.buff)
     toast.icon:SetTexture(info.icon)
@@ -598,3 +577,84 @@ function ns.OnCastRefused()
     toast.castRanks = nil
     ns.PaintBuffs(toast)
 end
+
+---------------------------------------------------------------- Moving, in the layout editor
+
+-- Three examples for the editor. They are only drawn: no buttons, sound or animation.
+local SAMPLES = {
+    { name = "Mira Thornfield", class = "PRIEST", spell = 1243, buff = "Power Word: Fortitude", share = 1 },
+    { name = "Bram Ashdown", class = "DRUID", spell = 1126, buff = "Mark of the Wild", share = 0.65 },
+    { name = "Tilde Varn", class = "MAGE", spell = 1459, buff = "Arcane Intellect", share = 0.3 },
+}
+
+-- Run again on each layout, as your buffs and the timer setting can change in between.
+local function FillPreview(sample)
+    local offered, width = ns.OfferedBuffs(), Width()
+    for slot, example in ipairs(SAMPLES) do
+        local toast = sample.toasts[slot]
+        if not toast then
+            toast = CreateFrame("Frame", nil, sample)
+            DrawToast(toast, slot)
+            toast.thankIcon = CreateIcon(toast, ACTION_ICON)
+            toast.thankIcon.back:SetPoint("CENTER", toast, "RIGHT", -HEIGHT / 2, toast.lift)
+            toast.thankIcon:SetTexture(THANK_ICON)
+            toast.buffIcons = {}
+            toast.icon:SetTexture(C_Spell.GetSpellTexture(example.spell))
+            toast.nameText:SetText(example.name)
+            toast.buffText:SetText(C_Spell.GetSpellName(example.spell) or example.buff)
+            Colour(toast, example.class)
+            sample.toasts[slot] = toast
+        end
+        toast:SetWidth(width)
+        for i = 1, math.max(#offered, #toast.buffIcons) do
+            local icon = toast.buffIcons[i]
+            if not icon then
+                icon = CreateIcon(toast, ACTION_ICON)
+                toast.buffIcons[i] = icon
+            end
+            local ranks = offered[i]
+            icon:SetShown(ranks ~= nil)
+            icon.back:SetShown(ranks ~= nil)
+            if ranks then
+                icon.back:ClearAllPoints()
+                icon.back:SetPoint("CENTER", toast, "RIGHT", -HEIGHT - (#offered - i) * ICON_STEP - ICON_STEP / 2, toast.lift)
+                icon:SetTexture(C_Spell.GetSpellTexture(ranks[1]))
+            end
+        end
+        toast.timer:SetShown(ns.db.timerBar)
+        toast.timer:SetWidth((width - HEIGHT - toast.px) * example.share)
+    end
+end
+
+OlsenForever.RegisterMover({
+    id = "BuffBack",
+    label = "Buff Back",
+    layout = function(frame, defaults)
+        local x, y = ns.db.x, ns.db.y
+        if defaults then x, y = ns.DEFAULT_X, ns.DEFAULT_Y end
+        frame:SetSize(Width(), STACK)
+        frame:ClearAllPoints()
+        frame:SetPoint("TOPLEFT", UIParent, "CENTER", x, y)
+        if frame.sample then FillPreview(frame.sample) end
+    end,
+    preview = function(frame)
+        if not frame.sample then
+            frame.sample = CreateFrame("Frame", nil, frame)
+            frame.sample:SetAllPoints()
+            frame.sample.toasts = {}
+        end
+        FillPreview(frame.sample)
+    end,
+    save = function(left, top, reset)
+        if reset then
+            ns.db.x, ns.db.y = ns.DEFAULT_X, ns.DEFAULT_Y
+        else
+            local x, y = UIParent:GetCenter()
+            ns.db.x, ns.db.y = left - x, top - y
+        end
+        if anchor and not InCombatLockdown() then PlaceAnchor() end
+    end,
+    active = function(on) -- real toasts would be a second copy on screen
+        if on then ns.HideToasts("Moved") end
+    end,
+})

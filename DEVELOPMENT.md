@@ -67,6 +67,17 @@ Run the same command without `-Sync` to validate and build a ZIP in the system t
 
 After pushing to `main`, open **Actions → Release Olsen Forever → Run workflow**, select `main` and enter player-facing release notes. The workflow checks that the versions match and exceed all previous `vX.Y.Z` tags, then publishes `OlsenForever-X.Y.Z-forever.zip` under `vX.Y.Z`. Pushing alone does not publish an update.
 
+## Adding a movable element
+
+Register the element once with `OlsenForever.RegisterMover(spec)`. Give it a stable `id` and a short player-facing `label`. The core owns the editor and handles dragging, alignment, clamping, resets and cancellation. The module owns its saved position and the conversion to its existing coordinate system.
+
+- `layout(frame, defaults)` sets the preview size and anchors it to UIParent. Use the default position when requested and the current position otherwise. Leave saved settings unchanged.
+- `preview(frame)` can add sample text and icons. Keep these inert. Opening the editor must never cast, consume an item, send a chat message or start a notification timer.
+- `save(left, top, reset)` receives the preview's top left corner in UI units from the bottom left of UIParent. Apply a reset using the module's defaults. Preserve the existing account or character scope.
+- `active(on, saved)` can temporarily suppress a live element while its preview is visible. On close, `saved` is true only for Save, even when the element stayed in place. Handle cancellation on combat entry without moving protected frames.
+
+To check a new element, open the editor with the live element hidden. Drag, cancel and reopen. Repeat with Save, then reload. Check the right-click reset and combat interruption. The EditMode filter records opening, resetting and closing the editor. A completed drag records MoverChanged with value 0 under the owning module. A reset records 1 only when it moves the preview. Only EditModeSaved confirms that changes were applied. Never trace individual mouse movements.
+
 ## Adding a module
 
 Make a folder whose name starts with `OlsenForever`; Git picks it up by itself. Its `.toc` needs:

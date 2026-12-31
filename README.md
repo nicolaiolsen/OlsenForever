@@ -15,6 +15,16 @@ Under **General**, **Guide arrow button** adds a button to the atrocityEssential
 
 **Dev mode** under General adds a **Reload UI** button to the top of the window. With it on, a window left open at a reload opens again on the same tab. It starts off.
 
+## Edit Mode
+
+Open `/of` and choose **Edit Mode**, or type `/of edit` out of combat. Drag the labelled previews of the Snack Bar, Buff Back notifications, World Buffs notifications and Enchants tracker. Only loaded modules appear. You can position the tracker without tracking an enchant.
+
+Use the grid and centre lines to align previews. Turn snapping off for free placement. Coordinates appear while you drag. Right-click a preview to reset that element, or use **Reset all** to start from the defaults.
+
+**Save** applies the changes. Saving also locks a new Snack Bar in place and enables its buttons, even if you keep the default position. **Cancel**, Escape and entering combat discard unsaved changes, including resets. The Enchants tracker position belongs to the current character. The other three positions apply across characters. The settings window and diagnostics panel still move by dragging them directly.
+
+While editing, Buff Back skips both toasts and sounds. World Buffs still plays enabled sounds. Neither module replays missed toasts when you close the editor.
+
 ## Auction purchases
 
 Check the price shown before buying. If the addon has no scan price to compare against, or the price is at least 1.5 times the last scan, the first click asks you to confirm. Press again to buy. A different listing, quantity or price requires a fresh confirmation.
@@ -33,7 +43,7 @@ Purchases, quotes, mail and bag changes are handled the moment the game reports 
 
 ## Diagnostics
 
-The recorder keeps warnings and errors by default. It also records every login and reload, with how long each addon in the suite takes to load and start. Since 1.15.0 every module is instrumented: the shared auction engine and mailbox, Consumables, Gear, Enchants, Snack Bar, Buff Back and World Buffs. Each module README lists what it records. The mailbox, filtered as **Mail**, records opening and closing it, inbox scans, items taken into the bags, purchases it expects and items still on their way, with item IDs only. Since 1.19.0 it skips mails without items and counts only items waiting in the mail, counted as `MailsSkipped` and `ItemCounts`. Lua exceptions still go to the game's error handler and BugGrabber. The recorder does not intercept chat or automatically upload data.
+The recorder keeps warnings and errors by default. It also records every login and reload, with how long each addon in the suite takes to load and start. Since 1.15.0 every module is instrumented: the shared auction engine and mailbox, Consumables, Gear, Enchants, Snack Bar, Buff Back and World Buffs. The **EditMode** filter covers opening, resetting and closing the editor. Choose **All** to include individual moves under each module. Each module README lists what it records. The mailbox, filtered as **Mail**, records opening and closing it, inbox scans, items taken into the bags, purchases it expects and items still on their way, with item IDs only. Since 1.19.0 it skips mails without items and counts only items waiting in the mail, counted as `MailsSkipped` and `ItemCounts`. Lua exceptions still go to the game's error handler and BugGrabber. The recorder does not intercept chat or automatically upload data.
 
 The diagnostics controls and commands are available only in **Dev mode**. Open `/of` and turn it on in General. Without Dev mode the recorder runs in regular mode: warnings, errors and startup times only.
 
@@ -93,6 +103,7 @@ git clone https://github.com/nicolaiolsen/OlsenForever.git
 
 - `Sounds.lua`: the alert sounds and the dropdown for choosing one
 - `Widgets.lua`: the rows and controls settings pages are made of, and the price buttons
+- `EditMode.lua`: preview frames, dragging, alignment guides and saving positions
 - `Media/Spinner.tga`: the ring a price button turns while a price comes in or a purchase runs. White, so it takes the accent colour
 - `Window.lua`: the window, tabs, on/off switches and minimap icon
 - `Mail.lua`: the items the modules buy, and how many wait in the mailbox

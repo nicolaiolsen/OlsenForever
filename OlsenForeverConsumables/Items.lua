@@ -13,6 +13,11 @@ ns.KINDS = {
     healing = { perHour = 2, stack = 5 }, mana = { perHour = 2, stack = 5 },
 }
 
+-- The Gourmand Legacy perk makes food buffs last 0, 33, 67 or 100% longer: 15, 20, 25 or 30
+-- minutes, so this many food an hour by rank. The perk is one node in one of the three Legacy
+-- trees. While its rank can't be read, food keeps the perHour above.
+ns.GOURMAND = { node = 110313, trees = { 1187, 1188, 1189 }, perHour = { [0] = 2, 1.5, 1.2, 1 } }
+
 -- Hours played per level at 1-9, 10-19, ... 50-59, from section 13 of consumables-progression.md.
 ns.HOURS = { 0.3, 0.8, 1.5, 2.5, 3.5, 4.5 }
 ns.MOST_HOURS = 3 -- Default hours of play to buy for on a new character.
