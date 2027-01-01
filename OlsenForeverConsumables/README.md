@@ -12,7 +12,7 @@ A page in the auction house, under the **Olsen Forever** tab, with the consumabl
 - **Choosing a rank for this visit**: right-click a row to see ranks, levels and last scanned prices. Hover for an item tooltip. Your choice takes priority over settings until you close the auction house. Switching tabs keeps the choice. Buy all respects a specific rank and never substitutes another when that rank is unavailable.
 - The **settings page** (`/of`, Consumables) holds your choices, kept per character:
   - **Focus**: Attack power or Spell power for a paladin, shaman or druid, Ranged or Melee for a hunter, Frost or Fire for a mage. What a focus drops moves to Other.
-  - **On your list**: a switch for each type, grouped into food, elixirs, weapon and potions. On puts it in Now and Coming up with all its versions, off leaves it in Other. Each focus has its own list. Types with only endgame items have no switch. The **?** lists all ranks of a type with their levels and prices.
+  - **On your list**: a switch for each type, grouped into food, elixirs, weapon, potions and utility. On puts it in Now and Coming up with all its versions, off leaves it in Other. Each focus has its own list. Types with only endgame items have no switch. The **?** lists all ranks of a type with their levels and prices.
   - **Preferred rank**: leave a group on automatic selection or choose a particular rank to use whenever you open the auction house. Your existing rank choices become these preferences on upgrade.
   - **Reset lists** clears your list changes and rank choices, including temporary picks. **Reset amounts** clears this visit's quantity changes.
 - **Amounts** cover up to 3 hours of play by default, capped at one stack or the amount needed until the next upgrade. Adjust **Buy for at most** per character in settings. What is in your bags and in the mail is subtracted. Buffs count for half of the hours played, the rest being towns and travel. The hours per level are in `Items.lua` (`ns.HOURS`), from section 13 of `consumables-progression.md`.
@@ -28,6 +28,7 @@ A page in the auction house, under the **Olsen Forever** tab, with the consumabl
 - Weapon stones follow the weapons you hold: sharpening stones for blades and axes, weightstones for the rest. With two weapons of the same kind you get twice the amount. A blade and a mace get one row of each. Elemental Sharpening Stone suits both kinds, so if you pick it, it stays one row for both weapons. Shields and held-in-off-hand items do not count.
 - Shadow Oil and Frost Oil count each weapon you hold too. Wizard and mana oils are for the main hand only.
 - Mage staff scrolls appear on the auction page only with a staff equipped. You can still set their preferences in settings. Switching weapons preserves those choices.
+- Mages keep 5 Scrolls of Liminal Passage, whatever the hours, with or without a staff.
 - Food amounts use your active Gourmand rank. For three hours of play the targets are 6 food with no points, 5 at rank 1, 4 at rank 2 and 3 at rank 3, before the usual limits and deductions. If the game does not report a rank, the addon keeps the previous estimate of one food per hour.
 - A priest who knows Divine Spirit gets no Spirit elixirs, as they do not stack.
 

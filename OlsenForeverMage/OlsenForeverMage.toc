@@ -1,0 +1,14 @@
+## Interface: 16001, 16002
+## Title: Olsen Forever: Mage
+## Notes: A button on the bag window that casts Comprehend Scroll on the next scroll you can read. One scroll per click.
+## Author: Olsen Forever
+## Category: Olsen Forever
+## Version: 1.22.0
+## DefaultState: disabled
+## IconTexture: Interface\Icons\INV_Scroll_03
+## Dependencies: OlsenForever
+## X-OlsenForever-Module: Mage
+## X-OlsenForever-Status: experimental
+
+Mage.lua
+Menu.lua

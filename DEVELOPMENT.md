@@ -92,3 +92,17 @@ Make a folder whose name starts with `OlsenForever`; Git picks it up by itself. 
 Call `OlsenForever.RegisterModule` while loading. `OlsenForeverSnackBar/Menu.lua` is a short example. A module with a window of its own can use the same controls through `OlsenForever.UI`.
 
 Change the status to `stable` when the module is ready to ship. This includes it in the ZIP, moves it out of the experimental section and removes the confirmation. Packaging rejects missing or invalid statuses.
+
+## Adding a bag button
+
+Register the button once while loading or at login with `OlsenForever.BagButtons.Register(spec)`, described at the top of `OlsenForever/BagButtons.lua`. `OlsenForeverMage/Mage.lua` is the example.
+
+- `id`: a fixed name of letters, digits and underscores. `module`: the owner, for diagnostics.
+- `group`: 1 on the bag-slot row under Sort, growing left; 2 in the header after the view, bag and keyring icons, growing right; 3 outside the top left corner, growing down. Within a group, lower `order` comes first. What doesn't fit goes on at the end of group 3, as does group 1 while the bag-slot row is hidden. With EllesmereUI's bags everything is in group 3.
+- `update(b, reason)` sets the state with `b:SetShown`, `b:SetEnabled`, `b:SetIcon`, `b:SetCount` and, for secure buttons, `b:SetAttributes`. It runs when the window opens, after `b:Refresh()` on the next frame, and just before each click on a secure button, with `reason` "click" so the module can look again. Call `b:Refresh()` after bag or spell changes; it does nothing while the window is closed.
+- `secure = true` puts a protected `SecureActionButtonTemplate` over the icon, parented to UIParent. It hides as combat starts, and attributes set in combat apply when it ends. Other buttons take `onClick(b, mouse)`.
+- `tooltip(tip, b)` adds lines to GameTooltip.
+
+Nothing is cast, bought or used without the player's click. To check a new button, open the bags, click it, toggle the bag-slot row in atrocityEssentials' settings, move the window, and enter and leave combat with the bags open.
+
+The **BagButtons** filter records `Attach`, `Refresh` and `Layout` steps. `HostAttached` gives the window found (1 atrocityEssentials, 2 EllesmereUI), `NoHost` says none was, `Overflow` counts buttons moved to group 3, and `HookPointMissing` warns once when an update removed a part the layout needs. Counters: `Layouts`, `RefreshesQueued`, `RefreshesBatched`, `RefreshSkips` (window closed), `SecureApplies`, `SecureQueued` (held back by combat), `CombatHides`, `PreClicks`, `OverlayHovers` (the mouse reached a secure button) and `CellHovers` (it reached the icon under one instead). A refresh runs on the next frame, so it is traced as a `tick`.

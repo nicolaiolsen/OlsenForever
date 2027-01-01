@@ -3,7 +3,7 @@
 ## Notes: Shows who buffed you or traded with you, with a button for each buff you can give back and one to thank them. Out of combat only. /fbb for options.
 ## Author: Olsen Forever
 ## Category: Olsen Forever
-## Version: 1.21.0
+## Version: 1.22.0
 ## DefaultState: disabled
 ## IconTexture: Interface\Icons\Spell_Holy_WordFortitude
 ## Dependencies: OlsenForever

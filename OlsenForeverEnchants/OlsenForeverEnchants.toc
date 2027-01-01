@@ -3,7 +3,7 @@
 ## Notes: Buys the materials for a weapon enchant in the auction house, tracks it in a window of its own, and helps you hand the materials and your weapon to the enchanter.
 ## Author: Olsen Forever
 ## Category: Olsen Forever
-## Version: 1.21.0
+## Version: 1.22.0
 ## DefaultState: disabled
 ## IconTexture: Interface\Icons\Trade_Engraving
 ## Dependencies: OlsenForever, Auctionator

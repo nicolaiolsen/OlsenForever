@@ -5,7 +5,7 @@ local _, ns = ...
 local Store = ns.DiagnosticStore
 local D = { levels = { "off", "error", "warning", "info", "debug", "trace" },
     -- Module filter choices. A filter is "All" or these codes joined by "+".
-    modules = { "Auction", "Mail", "Consumables", "Gear", "Enchants", "SnackBar", "BuffBack", "WorldBuffs", "EditMode" } }
+    modules = { "Auction", "Mail", "Consumables", "Gear", "Enchants", "SnackBar", "BuffBack", "WorldBuffs", "EditMode", "BagButtons", "Mage" } }
 -- The recorder loads first, so startup timing begins before the rest of the suite.
 OlsenForever = OlsenForever or {}
 OlsenForever.Diagnostics = D

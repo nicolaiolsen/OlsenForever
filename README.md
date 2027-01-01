@@ -43,7 +43,7 @@ Purchases, quotes, mail and bag changes are handled the moment the game reports 
 
 ## Diagnostics
 
-The recorder keeps warnings and errors by default. It also records every login and reload, with how long each addon in the suite takes to load and start. Since 1.15.0 every module is instrumented: the shared auction engine and mailbox, Consumables, Gear, Enchants, Snack Bar, Buff Back and World Buffs. The **EditMode** filter covers opening, resetting and closing the editor. Choose **All** to include individual moves under each module. Each module README lists what it records. The mailbox, filtered as **Mail**, records opening and closing it, inbox scans, items taken into the bags, purchases it expects and items still on their way, with item IDs only. Since 1.19.0 it skips mails without items and counts only items waiting in the mail, counted as `MailsSkipped` and `ItemCounts`. Lua exceptions still go to the game's error handler and BugGrabber. The recorder does not intercept chat or automatically upload data.
+The recorder keeps warnings and errors by default. It also records every login and reload, with how long each addon in the suite takes to load and start. Since 1.15.0 every module is instrumented: the shared auction engine and mailbox, Consumables, Gear, Enchants, Snack Bar, Buff Back and World Buffs. The **EditMode** filter covers opening, resetting and closing the editor. Choose **All** to include individual moves under each module. The **BagButtons** filter covers buttons on the bag window: finding the window, layout, refreshes and protected button changes held back by combat. Each module README lists what it records. The mailbox, filtered as **Mail**, records opening and closing it, inbox scans, items taken into the bags, purchases it expects and items still on their way, with item IDs only. Since 1.19.0 it skips mails without items and counts only items waiting in the mail, counted as `MailsSkipped` and `ItemCounts`. Lua exceptions still go to the game's error handler and BugGrabber. The recorder does not intercept chat or automatically upload data.
 
 The diagnostics controls and commands are available only in **Dev mode**. Open `/of` and turn it on in General. Without Dev mode the recorder runs in regular mode: warnings, errors and startup times only.
 
@@ -76,6 +76,7 @@ The account's `SavedVariables/OlsenForever.lua` stores up to ten nonempty sessio
 These modules are available from source and excluded from WowUp release ZIPs. In `/of`, they appear together under **Experimental** at the bottom of the sidebar, even when disabled. The section appears only when at least one experimental module is installed. Choose **Enable anyway** to turn one on, then reload. Cancel leaves it off.
 
 - [Gear](OlsenForeverGear/README.md) finds armor upgrades for levels 10–49 in the auction house. Requires Auctionator.
+- [Mage](OlsenForeverMage/README.md) adds a Comprehend Scroll button to the bag window: each click deciphers the next scroll you can read.
 
 ## Install
 
@@ -103,6 +104,7 @@ git clone https://github.com/nicolaiolsen/OlsenForever.git
 
 - `Sounds.lua`: the alert sounds and the dropdown for choosing one
 - `Widgets.lua`: the rows and controls settings pages are made of, and the price buttons
+- `BagButtons.lua`: buttons modules put on the bag window of atrocityEssentials (or EllesmereUI), in three groups. It hooks into the bag addon and changes nothing in it
 - `EditMode.lua`: preview frames, dragging, alignment guides and saving positions
 - `Media/Spinner.tga`: the ring a price button turns while a price comes in or a purchase runs. White, so it takes the accent colour
 - `Window.lua`: the window, tabs, on/off switches and minimap icon

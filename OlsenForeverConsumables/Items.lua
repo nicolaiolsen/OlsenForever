@@ -11,6 +11,7 @@ ns.KINDS = {
     elixir = { perHour = 0.5, stack = 20 }, scroll = { perHour = 0.5, stack = 5 },
     food = { perHour = 1, stack = 20 }, stone = { perHour = 1, stack = 20 }, oil = { perHour = 0.2, stack = 1 },
     healing = { perHour = 2, stack = 5 }, mana = { perHour = 2, stack = 5 },
+    utility = { perHour = 0, stack = 5 }, -- not used up by the hour, see keep
 }
 
 -- The Gourmand Legacy perk makes food buffs last 0, 33, 67 or 100% longer: 15, 20, 25 or 30
@@ -30,6 +31,7 @@ ns.MOST_HOURS = 3 -- Default hours of play to buy for on a new character.
 --         suits everyone. This sorts the endgame items.
 --   mana: only for classes with mana
 --   only: only for this class
+--   keep: always have this many, whatever the hours
 ns.CHAINS = {
     -- Food
     meleeFood = { label = "Attack power food", kind = "food", side = "attack",
@@ -155,6 +157,10 @@ ns.CHAINS = {
     balefrostScroll = { label = "Balefrost staff scroll", kind = "scroll", only = "MAGE",
         { 277496, 25, "Scroll of Imbue Balefrost" } },
 
+    -- Utility
+    liminalPassage = { label = "Liminal Passage scroll", kind = "utility", only = "MAGE", keep = 5,
+        { 213548, 1, "Scroll of Liminal Passage" } },
+
     -- Potions and flasks
     healing = { label = "Healing potions", kind = "healing",
         { 118, 1, "Minor Healing Potion" }, { 858, 3, "Lesser Healing Potion" }, { 929, 12, "Healing Potion" },
@@ -189,6 +195,7 @@ ns.ORDER = {
     "stone", "shadowOil", "frostOil", "wizardOil", "manaOil",
     "frostScroll", "flameScroll", "strikingScroll", "precisionScroll", "critScroll", "wandScroll",
     "baleflameScroll", "balefrostScroll",
+    "liminalPassage",
     "healing", "mana", "rejuvenation", "discolored",
     "flaskTitans", "flaskPower", "flaskWisdom", "flaskResistance",
 }
@@ -236,8 +243,8 @@ ns.CLASSES = {
         { key = "spell", label = "Spell power", side = "spell", list = Caster("intellect") },
     },
     MAGE = {
-        { key = "frost", label = "Frost", side = "spell", list = Caster("defense", "frostScroll") },
-        { key = "fire", label = "Fire", side = "spell", list = Caster("firePower", "defense", "flameScroll") },
+        { key = "frost", label = "Frost", side = "spell", list = Caster("defense", "frostScroll", "liminalPassage") },
+        { key = "fire", label = "Fire", side = "spell", list = Caster("firePower", "defense", "flameScroll", "liminalPassage") },
     },
     PRIEST = { { side = "spell", list = Caster("intellect", "spirit", "defense") } },
     WARLOCK = { { side = "spell", list = Caster("defense") } },
@@ -248,10 +255,11 @@ ns.COVERED = {
     PRIEST = { spirit = { 14752, 14818, 14819, 27841 } },
 }
 
-ns.NAMES, ns.KIND_OF, ns.LEVEL_OF = {}, {}, {} -- by item
+ns.NAMES, ns.KIND_OF, ns.LEVEL_OF, ns.KEEP_OF = {}, {}, {}, {} -- by item
 for _, chain in pairs(ns.CHAINS) do
     for _, entry in ipairs(chain) do
         ns.NAMES[entry[1]], ns.KIND_OF[entry[1]], ns.LEVEL_OF[entry[1]] = entry[3], chain.kind, entry[2]
+        ns.KEEP_OF[entry[1]] = chain.keep
     end
 end
 OlsenForever.TrackItems(ns.NAMES)

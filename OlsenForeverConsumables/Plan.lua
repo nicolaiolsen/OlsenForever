@@ -6,8 +6,8 @@ local D = OlsenForever.Diagnostics
 local MAX_LEVEL = 60
 local AHEAD = 4 -- levels whose items "Coming up" lists; the later ones are summed up
 local TITLES = { food = "FOOD", elixir = "ELIXIRS", stone = "WEAPON", oil = "WEAPON", scroll = "WEAPON",
-    healing = "POTIONS", mana = "POTIONS" }
-local ORDER = { "FOOD", "ELIXIRS", "WEAPON", "POTIONS" }
+    healing = "POTIONS", mana = "POTIONS", utility = "UTILITY" }
+local ORDER = { "FOOD", "ELIXIRS", "WEAPON", "POTIONS", "UTILITY" }
 
 -- Axes, swords, polearms, warglaives and daggers. Everything else takes weightstones.
 local SHARP = { [0] = true, [1] = true, [6] = true, [7] = true, [8] = true, [9] = true, [15] = true }
@@ -213,9 +213,15 @@ local function CheckGourmand()
     end
 end
 
+-- The highest target: a stack, or the fixed amount if that is more.
+local function Most(item)
+    return math.max(Stack(item), ns.KEEP_OF[item] or 0)
+end
+
 -- Enough until the next version takes over, for at most the hours you set and at most a
--- full stack. Weapon items count once per weapon they go on.
+-- full stack. Weapon items count once per weapon they go on. Some have a fixed amount instead.
 local function Estimate(item, level, untilLevel, weapons)
+    if ns.KEEP_OF[item] then return ns.KEEP_OF[item] end
     local hours = ns.char.hours
     if level < MAX_LEVEL then
         hours = math.min(hours, HoursUntil(math.max(level, ns.LEVEL_OF[item]), untilLevel or MAX_LEVEL))
@@ -230,7 +236,7 @@ end
 function ns.ChangeAmount(row, change)
     local store, least = visit.amounts, 0
     if row.batch then store, least = visit.batch, 1 end
-    local amount = math.min(math.max(row.need + change, least), Stack(row.item))
+    local amount = math.min(math.max(row.need + change, least), Most(row.item))
     -- A fallback row keeps even the estimate, or it would take the sold out rank's number again.
     store[row.item] = (amount ~= row.auto or row.fallback) and amount or nil
 end
@@ -610,7 +616,7 @@ local function Count(row, level, extra)
         row.bags = row.bags + (C_Item.GetItemCount(higher) or 0)
         row.mail = row.mail + OlsenForever.Mail.Amount(higher)
     end
-    row.need = math.min(own or row.auto, Stack(item))
+    row.need = math.min(own or row.auto, Most(item))
     row.short = row.batch and row.need or math.max(row.need - row.bags - row.mail, 0)
 end
 
