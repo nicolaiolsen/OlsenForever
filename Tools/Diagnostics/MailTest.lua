@@ -37,7 +37,7 @@ local function tick()
     for _, tk in ipairs(ticks) do if not tk.cancelled then tk.fn() end end
 end
 
-local addons = { "OlsenForever", "OlsenForeverConsumables", "OlsenForeverGear", "EllesmereUI", "Questie", "Bad Name" }
+local addons = { "OlsenForever", "OlsenForeverConsumables", "OlsenForeverEnchants", "EllesmereUI", "Questie", "Bad Name" }
 local loaded = { OlsenForever = true, OlsenForeverConsumables = true, EllesmereUI = true, Questie = true, ["Bad Name"] = true }
 C_AddOns = {
     GetAddOnMetadata = function() return "1.14.0" end,

@@ -33,7 +33,7 @@ When you buy through Auctionator or the game's auction window, Olsen Forever can
 
 **Wait** on a commodity button shows the remaining time on another order. A price request can hold the button for up to eight seconds. A submitted order normally clears when the result arrives. If confirmations overlap, the addon waits two minutes from the last ambiguous confirmation. Checking mail updates your counts but does not end this wait.
 
-Consumables, Enchants and Gear share one purchase at a time. If the auction house closes or gives no answer for eight seconds after submission, **Check mail** means the outcome is uncertain. Check your mailbox before trying again. The addon never retries a purchase on its own.
+Consumables and Enchants share one purchase at a time. If the auction house closes or gives no answer for eight seconds after submission, **Check mail** means the outcome is uncertain. Check your mailbox before trying again. The addon never retries a purchase on its own.
 
 The same item is blocked for up to two minutes in this UI session. A late bid receipt with the exact auction ID can confirm it. If you have already visited the mailbox, the inbox handles ownership to avoid double counting. Commodity receipts have no order ID, so other commodity purchases also wait for a response or the two-minute limit. A late anonymous response alone never adds items to your mail count. If the auction house shows an error during a bid, the offer is dropped at once so you can buy another. A bid that was refused but still goes through within the two minutes, with the same auction ID, is counted like a late receipt. Reloading clears temporary guards.
 
@@ -43,7 +43,7 @@ Purchases, quotes, mail and bag changes are handled the moment the game reports 
 
 ## Diagnostics
 
-The recorder keeps warnings and errors by default. It also records every login and reload, with how long each addon in the suite takes to load and start. Since 1.15.0 every module is instrumented: the shared auction engine and mailbox, Consumables, Gear, Enchants, Snack Bar, Buff Back and World Buffs. The **EditMode** filter covers opening, resetting and closing the editor. Choose **All** to include individual moves under each module. The **BagButtons** filter covers buttons on the bag window: finding the window, layout, refreshes and protected button changes held back by combat. **Mage** covers the Comprehend Scroll button and **Enchanter** the disenchant mode, including each cast and its result. Each module README lists what it records. The mailbox, filtered as **Mail**, records opening and closing it, inbox scans, items taken into the bags, purchases it expects and items still on their way, with item IDs only. Since 1.19.0 it skips mails without items and counts only items waiting in the mail, counted as `MailsSkipped` and `ItemCounts`. Lua exceptions still go to the game's error handler and BugGrabber. The recorder does not intercept chat or automatically upload data.
+The recorder keeps warnings and errors by default. It also records every login and reload, with how long each addon in the suite takes to load and start. Since 1.15.0 every module is instrumented: the shared auction engine and mailbox, Consumables, Enchants, Snack Bar, Buff Back and World Buffs. The **EditMode** filter covers opening, resetting and closing the editor. Choose **All** to include individual moves under each module. The **BagButtons** filter covers buttons on the bag window: finding the window, layout, refreshes and protected button changes held back by combat. **Mage** covers the Comprehend Scroll button and **Enchanter** the disenchant mode, including each cast and its result. Each module README lists what it records. The mailbox, filtered as **Mail**, records opening and closing it, inbox scans, items taken into the bags, purchases it expects and items still on their way, with item IDs only. Since 1.19.0 it skips mails without items and counts only items waiting in the mail, counted as `MailsSkipped` and `ItemCounts`. Lua exceptions still go to the game's error handler and BugGrabber. The recorder does not intercept chat or automatically upload data.
 
 The diagnostics controls and commands are available only in **Dev mode**. Open `/of` and turn it on in General. Without Dev mode the recorder runs in regular mode: warnings, errors and startup times only.
 
@@ -75,7 +75,6 @@ The account's `SavedVariables/OlsenForever.lua` stores up to ten nonempty sessio
 
 These modules are available from source and excluded from WowUp release ZIPs. In `/of`, they appear together under **Experimental** at the bottom of the sidebar, even when disabled. The section appears only when at least one experimental module is installed. Choose **Enable anyway** to turn one on, then reload. Cancel leaves it off.
 
-- [Gear](OlsenForeverGear/README.md) finds armor upgrades for levels 10–49 in the auction house. Requires Auctionator.
 - [Mage](OlsenForeverMage/README.md) adds a Comprehend Scroll button to the bag window: each click deciphers the next scroll you can read.
 - [Enchanter](OlsenForeverEnchanter/README.md) is for enchanters: a disenchant mode on the bag window that dims what you can't disenchant, and disenchants a bright item on click.
 
@@ -94,6 +93,8 @@ For manual installation, extract the `-forever.zip` asset from the [latest relea
 ### Development
 
 How the recorder is read and fed, the tests, releases and adding a module are in [DEVELOPMENT.md](DEVELOPMENT.md).
+
+If you installed an earlier version from source, remove the old `OlsenForeverGear` folder from `_forever_\Interface\AddOns` before starting 1.24.0. Copying the new folders over the old ones leaves that incompatible module installed. Keep your SavedVariables.
 
 Clone somewhere outside the game, copy the `OlsenForever*` folders into `_forever_\Interface\AddOns`, and restart the game:
 

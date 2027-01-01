@@ -53,10 +53,6 @@ function Mail.Import(mail, mailAt)
     end
 end
 
-function Mail.IsOpen()
-    return isOpen
-end
-
 -- Can the mailbox be trusted for this item, or could a purchase still be on its way?
 -- `now` is the server time, read once by the caller.
 local function IsSettled(item, mailAt, now)
@@ -90,8 +86,8 @@ function ns.ScanMail()
     local found = {}
     for i = 1, shown do
         local _, _, _, _, _, toPay, _, attached = GetInboxHeaderInfo(i)
-        -- The eighth value is how many items the mail holds (a true counts as some, as in Gear);
-        -- mails without any are skipped.
+        -- The eighth value is how many items the mail holds (true also indicates attachments).
+        -- Skip mail without attachments.
         if (toPay or 0) == 0 and (tonumber(attached) or (attached and 1 or 0)) > 0 then
             for slot = 1, ATTACHMENTS_MAX_RECEIVE or 16 do
                 local _, item, _, amount = GetInboxItem(i, slot)

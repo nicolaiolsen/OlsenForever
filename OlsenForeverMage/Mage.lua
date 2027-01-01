@@ -134,18 +134,23 @@ local function ReadBag(bag)
     return size
 end
 
+-- Also counts the scrolls above your rank, and the highest rank they ask for, for the tooltip.
 local function Summarize()
-    local first, total = nil, 0
+    local first, total, high, highest = nil, 0, 0, nil
     for bag = 0, LAST do
         local record = bags[bag]
         for _, s in ipairs(record and record.list or {}) do
             if Readable(s.id) then
                 total = total + s.count
                 if not first and not s.locked then first = { bag, s.slot, s.id } end
+            else
+                high = high + s.count
+                local n = need[s.id]
+                if type(n) == "number" and (not highest or n > highest) then highest = n end
             end
         end
     end
-    snapshot = { first = first, total = total }
+    snapshot = { first = first, total = total, high = high, highest = highest }
 end
 
 local button
@@ -212,7 +217,7 @@ local function Update(b, reason)
         Process("Fallback")
     end
     local found = snapshot
-    b:SetShown(found.total > 0)
+    b:SetShown(true) -- always there once the spell is known; grey with nothing to read
     b:SetCount(found.total)
     b:SetIcon(C_Spell.GetSpellTexture(COMPREHEND))
     b:SetEnabled(found.first ~= nil)
@@ -234,10 +239,23 @@ end
 
 local function Tooltip(tip, b)
     tip:AddLine(C_Spell.GetSpellName(COMPREHEND) or "Comprehend Scroll", 1, 1, 1)
-    tip:AddLine("Click: decipher the next scroll you can read", 0.7, 0.7, 0.7)
     if b.target then
+        tip:AddLine("Click: decipher the next scroll you can read", 0.7, 0.7, 0.7)
         local link = C_Container.GetContainerItemLink(b.target[1], b.target[2])
         if link then tip:AddLine(link) end
+    elseif snapshot.total > 0 then
+        tip:AddLine("Your scrolls are in use; wait a moment", 0.7, 0.7, 0.7) -- locked, e.g. mid-cast
+    else
+        tip:AddLine("No scrolls you can read", 0.7, 0.7, 0.7)
+    end
+    local high = snapshot.high or 0
+    if high > 0 then
+        local text = high == 1 and "1 scroll needs a higher Comprehension rank"
+            or high .. " scrolls need a higher Comprehension rank"
+        if snapshot.highest then
+            text = text .. " (up to " .. snapshot.highest .. (rank and ", you have " .. rank or "") .. ")"
+        end
+        tip:AddLine(text, 1, 0.5, 0.25)
     end
 end
 

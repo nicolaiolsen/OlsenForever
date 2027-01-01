@@ -141,7 +141,7 @@ local client = { visibleOrder = true }
 A.Claim(client)
 local now = { item = 900001, short = 0, one = true }
 local function change(id)
-    A.Update(client, "test", { now, { item = id, short = 2, one = true, extra = true } }, true)
+    A.Update(client, "test", { now, { item = id, short = 2, one = true, extra = true } })
 end
 change(900002)
 assert(sent[#sent] == now.item)
@@ -172,6 +172,6 @@ A.Release(client)
 local other = {}
 A.Claim(other)
 A.Update(other, "other", { { item = 900005, short = 0, one = true },
-    { item = 900006, short = 1, extra = true } }, true)
+    { item = 900006, short = 1, extra = true } })
 assert(sent[#sent] == 900006)
 return "Consumables checks passed"

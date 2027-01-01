@@ -328,7 +328,7 @@ Click("Save")
 check(#snack.saves == 2 and #buffs.saves == 1, "resetting defaults saves nothing")
 
 check(#errors == 0, "no errors: " .. table.concat(errors, "; "))
-OlsenForever.RegisterMover({ id = "Gear", label = "Broken", layout = function() error("boom") end, save = function() end })
+OlsenForever.RegisterMover({ id = "Enchants", label = "Broken", layout = function() error("boom") end, save = function() end })
 local saves = #buffs.saves
 SlashCmdList.OLSENFOREVER("edit")
 check(OlsenForever.IsEditing() and #errors == 1 and At(buffs, 612, 484), "a failing module does not stop the others")

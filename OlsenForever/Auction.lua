@@ -9,9 +9,6 @@
 -- skipped. A list holds { item, short, vendor, extra, one } in the order to buy. Vendor items are
 -- left alone; extra ones are bought only by their own button, never by the one that goes down the
 -- list. An entry with `one` can also be bought one at a time, even when nothing is short.
---
--- Gear comes in versions ("of the Gorilla") that share an item number, so a module that buys gear
--- names each version with Auction.AddGear and uses that key, a string, where others use a number.
 local _, ns = ...
 local D = OlsenForever.Diagnostics
 
@@ -45,8 +42,6 @@ local refused = {} -- refused[auction] = { order, untilTime }: bids the game ref
 local kinds = {} -- kinds[item] = true when the auction house sells it one auction at a time; it never changes
 local message
 local skipped, usual = {}, {} -- skipped[key][item], until the next visit
-local gear = {} -- gear[key] = { item, base, name }, for this visit
-local versions = {} -- versions[key] = the auction house's own key for that gear, once found
 local throttled = false -- a lookup or bid waited for the game's throttle since it was last ready
 local outdated = false -- listeners were told of a change that no page has drawn yet
 local unseen = false -- the same, for a change other than a price, such as bags, mail or a purchase
@@ -54,10 +49,6 @@ local drawn = {} -- drawn[item] = the quote the page on screen shows, as of its 
 
 function Auction.IsSkipped(key, id)
     return skipped[key] ~= nil and skipped[key][id] == true
-end
-
-local function Name(id)
-    return gear[id] and gear[id].name or names[id]
 end
 
 -- Drops an item's price, so that it is looked up again.
@@ -90,7 +81,7 @@ end
 
 local function Credit(done)
     if done.auction then gone[done.auction] = true end
-    if not done.gear then OlsenForever.Mail.Add(done.item, done.amount) end -- gear keeps its own count
+    OlsenForever.Mail.Add(done.item, done.amount)
     Forget(done.item)
     if done.client.onBought then done.client.onBought(done.key, done.item, done.amount) end
 end
@@ -137,7 +128,6 @@ end
 -- Is the item sold one auction at a time (true), or as a commodity (false)? nil while unknown.
 -- The auction house's own item key info knows. Without it (not loaded yet), the stack size is the guess.
 local function IsSingle(id)
-    if gear[id] then return true end
     if kinds[id] ~= nil then return kinds[id] end
     local size = C_Item.GetItemMaxStackSizeByID(id)
     if C_AuctionHouse and C_AuctionHouse.MakeItemKey and C_AuctionHouse.GetItemKeyInfo then
@@ -166,7 +156,7 @@ local function Unanswered(outcome)
     if not order.single then pendingCommodity = order.item end
     Forget(order.item)
     local reason = outcome == "AmbiguousCommodity" and "Overlapping orders for " or "No answer for "
-    print("Olsen Forever: " .. reason .. Name(order.item) .. ". Check your mail before trying again.")
+    print("Olsen Forever: " .. reason .. names[order.item] .. ". Check your mail before trying again.")
 end
 
 ---------------------------------------------------------------- Purchases made elsewhere
@@ -225,8 +215,6 @@ function ns.SetAuctionOpen(open)
     wipe(quotes)
     wipe(asked)
     wipe(agreed)
-    wipe(gear)
-    wipe(versions)
     if open then
         for id in pairs(uncertain) do Pending(id) end -- discard expired guards
         for id, entry in pairs(refused) do
@@ -239,19 +227,19 @@ function ns.SetAuctionOpen(open)
     end
 end
 
+---------------------------------------------------------------- Whose turn
+
 function Auction.IsOpen()
     return isOpen
 end
 
--- Makes one version of a piece of gear known for this visit: its item number, the item's name, the
--- name with the suffix, and the price of your last scan.
-function Auction.AddGear(key, item, base, name, price)
-    if not isOpen then return end
-    gear[key] = gear[key] or { item = item, base = base, name = name }
-    usual[key] = price
+function Auction.Busy()
+    return buying ~= nil
 end
 
----------------------------------------------------------------- Whose turn
+function Auction.IsLookingUp(id)
+    return lookup ~= nil and lookup.item == id and GetTime() - lookup.at <= PATIENCE
+end
 
 -- A client that is on screen can keep the others from buying until it lets go.
 function Auction.Claim(client)
@@ -279,9 +267,9 @@ function Auction.ScanPrice(id)
     return Auctionator.API.v1.GetAuctionPriceByItemID("Olsen Forever", id)
 end
 
--- Gear that was not named with AddGear could be any version, so that is left to you.
+-- Equipment that does not stack can be any version of an item, so that is left to you.
 local function IsYours(id)
-    return not gear[id] and IsSingle(id) and C_Item.IsEquippableItem(id)
+    return IsSingle(id) and C_Item.IsEquippableItem(id)
 end
 
 local function HasQuote(id)
@@ -307,31 +295,20 @@ local function LookUp(id)
     end
     asked[id] = GetTime()
     lookup = { item = id, at = asked[id] }
-    if gear[id] and not versions[id] then -- first find out which versions there are
-        local span = D.Begin("Auction", "Browse", nil, "request")
-        lookup.span = span
-        D.Count("Auction", "BrowseAttempts")
-        D.Event("debug", "Auction", "BrowseAttempt", span, gear[id].item)
-        C_AuctionHouse.SendBrowseQuery({ searchString = gear[id].base, sorts = {}, filters = {}, itemClassFilters = {} })
-        D.Count("Auction", "BrowseReturns")
-        D.Event("debug", "Auction", "BrowseReturned", span)
-        return true
-    end
-    local itemKey = versions[id] or C_AuctionHouse.MakeItemKey(id)
+    local itemKey = C_AuctionHouse.MakeItemKey(id)
     local sort = single and BY_BUYOUT or BY_PRICE
     local span = D.Begin("Auction", "Search", nil, "request")
     lookup.span = span
     D.Count("Auction", "SearchAttempts")
-    D.Event("debug", "Auction", "SearchAttempt", span, gear[id] and gear[id].item or id)
+    D.Event("debug", "Auction", "SearchAttempt", span, id)
     C_AuctionHouse.SendSearchQuery(itemKey, sort, false)
     D.Count("Auction", "SearchReturns")
     D.Event("debug", "Auction", "SearchReturned", span)
     return true
 end
 
--- Picks the next item and keeps its price coming, or with `all` the price of each item the list
--- is short of. Call it whenever the window refreshes.
-function Auction.Update(client, key, list, all)
+-- Refresh the next purchase first, then the remaining prices in display order.
+function Auction.Update(client, key, list)
     -- The page calling this draws what it gets next. Its prices are the ones a click may buy.
     outdated, unseen = false, false
     wipe(drawn)
@@ -360,13 +337,12 @@ function Auction.Update(client, key, list, all)
         or wants[asking] == nil or quotes[asking].wanted ~= wants[asking]) then
         agreed[asking] = nil
     end
-    if client.manual then return end -- Gear advances its own finite queue, only after Search.
     -- Consumables can change views mid-search. Stop waiting for a hidden
     -- row without cancelling any purchase or bypassing the game's throttle.
     if client.visibleOrder and lookup and not wants[lookup.item] then DropLookup("Hidden") end
     if lookup and GetTime() - lookup.at <= PATIENCE then return end
     if lookup then EndLookup("Timeout") end
-    if current and LookUp(current) or not all then return end
+    if current and LookUp(current) then return end
     if client.visibleOrder then
         -- Now first, including its Buy 1 buttons, then the displayed side.
         for _, entry in ipairs(list) do
@@ -411,100 +387,6 @@ local function SetQuote(id, amount, total, each, auction, itemKey, empty)
     return span
 end
 
--- The answer to a search by name. Remembers the version that was asked for, whose auctions are
--- looked up next, or that there is none.
-local function ReadBrowse()
-    local id = lookup and lookup.item
-    if not isOpen or not gear[id] or versions[id] or not lookup.answered then return end
-    local waiting, related = false, false
-    for _, result in ipairs(C_AuctionHouse.GetBrowseResults()) do
-        if result.itemKey.itemID == gear[id].item then
-            related = true
-            local info = C_AuctionHouse.GetItemKeyInfo(result.itemKey)
-            if not info or not info.itemName then
-                waiting = true -- the game asks for its name and tells when it comes
-            elseif info.itemName == gear[id].name then
-                versions[id] = result.itemKey
-                return DropLookup("VersionFound")
-            end
-        end
-    end
-    if waiting then return end
-    if C_AuctionHouse.HasFullBrowseResults() then
-        -- A complete list with no matching base item may belong to another
-        -- query. Let the manual queue report "No reply" if nothing matches.
-        if not related then
-            D.Event("debug", "Auction", "UnverifiedBrowse", lookup.span)
-            return
-        end
-        return SetQuote(id, 0, 0)
-    else
-        local span = lookup.span
-        D.Count("Auction", "MoreBrowseAttempts")
-        D.Event("debug", "Auction", "MoreBrowseAttempt", span)
-        C_AuctionHouse.RequestMoreBrowseResults()
-        D.Count("Auction", "MoreBrowseReturns")
-        D.Event("debug", "Auction", "MoreBrowseReturned", span)
-    end
-end
-
-function ns.OnBrowseResults()
-    -- Browse events carry no request ID. Only a matching name identifies a version.
-    local candidate = lookup and gear[lookup.item] and not versions[lookup.item]
-    if candidate then lookup.answered = true end
-    local request = ReadBrowse()
-    D.Event("trace", "Auction", candidate and "BrowseCandidate" or "UnmatchedBrowseResults", request)
-    return request
-end
-ns.OnItemName = ReadBrowse
-
--- Gear never starts a search from a redraw or an expired Buy button.
-function Auction.ResetGear(client)
-    if holder ~= client then return end
-    DropLookup()
-    for id in pairs(gear) do
-        Forget(id)
-        versions[id] = nil
-    end
-    message = nil
-end
-
-function Auction.Busy()
-    return buying ~= nil
-end
-
--- One price of an item that stacks, for a manual client's own button: looks it up again each
--- press. The item must be in the client's list with `one`.
-function Auction.CheckItem(client, id)
-    if holder ~= client or buying or not isOpen or gear[id] or not wants[id] then return end
-    if lookup then
-        if GetTime() - lookup.at <= PATIENCE then return end
-        DropLookup("Timeout")
-    end
-    Forget(id)
-    LookUp(id)
-end
-
--- Whether this item's price is being looked up now.
-function Auction.IsLookingUp(id)
-    return lookup ~= nil and lookup.item == id and GetTime() - lookup.at <= PATIENCE
-end
-
-function Auction.CheckGear(client, id, pause)
-    if holder ~= client or buying or not isOpen then return end
-    -- Without a piece to check, only a gear lookup is dropped: CheckItem's may still be coming.
-    if lookup and lookup.item ~= id and (id or gear[lookup.item]) then DropLookup() end
-    if not id or not gear[id] or not wants[id] then return end
-    if Pending(id) then return "pending" end
-    if HasQuote(id) then return quotes[id].amount > 0 and "found" or "missing" end
-    if lookup then
-        if GetTime() - lookup.at <= PATIENCE then return end
-        DropLookup("Timeout")
-        return "timeout"
-    end
-    if not pause then LookUp(id) end
-end
-
 function ns.OnAuctionResults(id)
     if not lookup or lookup.item ~= id then
         D.Event("trace", "Auction", "UnmatchedCommodityResults")
@@ -541,26 +423,9 @@ function ns.OnAuctionResults(id)
     return SetQuote(id, amount, total, each, nil, nil, empty)
 end
 
--- The item or gear key that search results are for.
-local function KeyOf(itemKey)
-    if not itemKey then return end
-    for id, version in pairs(versions) do
-        if version.itemID == itemKey.itemID and version.itemLevel == itemKey.itemLevel and version.itemSuffix == itemKey.itemSuffix then
-            return id
-        end
-    end
-    return itemKey.itemID
-end
-
--- Is this auction really the version that was asked for?
-local function IsVersion(id, offer)
-    local name = gear[id] and offer.itemLink and C_Item.GetItemNameByID(offer.itemLink)
-    return not name or name == gear[id].name
-end
-
-local function Cheapest(id, itemKey, search)
+local function Cheapest(itemKey, search)
     -- Non-stackable items can group multiple auctions at the same buyout.
-    -- The auction ID buys one. Keep Gear's version-specific filter unchanged.
+    -- The auction ID buys one.
     local best, rejected
     local rows = C_AuctionHouse.GetNumItemSearchResults(itemKey)
     for i = 1, rows do
@@ -572,8 +437,6 @@ local function Cheapest(id, itemKey, search)
         elseif offer.containsOwnerItem or offer.containsAccountItem then reason = "OwnAuction"
         elseif gone[offer.auctionID] then reason = "ListingGone"
         elseif (offer.quantity or 1) < 1 then reason = "EmptyListing"
-        elseif gear[id] and (offer.quantity or 1) ~= 1 then reason = "GroupedGear"
-        elseif not IsVersion(id, offer) then reason = "WrongVersion"
         elseif not best or offer.buyoutAmount < best.buyoutAmount then best = offer end
         if reason and search then
             rejected = rejected or {}
@@ -599,14 +462,14 @@ end
 
 -- The same for what does not stack: the cheapest auction.
 function ns.OnSingleResults(itemKey)
-    local id = KeyOf(itemKey)
+    local id = itemKey and itemKey.itemID
     if not lookup or lookup.item ~= id then
         D.Event("trace", "Auction", "UnmatchedItemResults")
         return
     end
     if not isOpen or not wants[id] or not IsSingle(id) or buying and buying.item == id then return end
-    local best, stale, doubtful = Cheapest(id, itemKey, lookup)
-    if stale and not gear[id] then
+    local best, stale, doubtful = Cheapest(itemKey, lookup)
+    if stale then
         -- The server can echo the just-bought auction. Keep the retry delay
         -- but leave the price unknown so the queue can check again.
         D.Event("debug", "Auction", "StaleListingResults", lookup.span, itemKey.itemID)
@@ -614,7 +477,7 @@ function ns.OnSingleResults(itemKey)
     end
     local price = best and best.buyoutAmount
     local ah = C_AuctionHouse
-    local empty = not best and not doubtful and not gear[id] and ah.HasFullItemSearchResults ~= nil
+    local empty = not best and not doubtful and ah.HasFullItemSearchResults ~= nil
         and ah.HasFullItemSearchResults(itemKey) and GetTime() - lookup.at <= PATIENCE
     return SetQuote(id, best and 1 or 0, price or 0, price, best and best.auctionID, itemKey, empty)
 end
@@ -664,7 +527,7 @@ end
 
 -- The main button's text, whether it can be pressed, a remark and whether Skip makes sense.
 function Auction.State(client, key)
-    if buying then return "Buying " .. Name(buying.item), false end
+    if buying then return "Buying " .. names[buying.item], false end
     if not MayBuy(client) then return "Busy with " .. holder.name, false end
     local remark = message
     if remark == NO_SCAN and not agreed[asking] then remark = nil end -- what was asked about changed
@@ -672,12 +535,12 @@ function Auction.State(client, key)
         if skipped[key] then return "Back to what you skipped", true, remark end
         return nil, false, remark
     end
-    local name = Name(current)
+    local name = names[current]
     local wait = ExternalWait(current)
     if wait then return wait, false, "Waiting for another auction order to clear.", true end
     local pending = Blocked(current)
     if pending then
-        return "Check mail for " .. Name(pending), false, "Awaiting confirmation. You can skip this item.", true
+        return "Check mail for " .. names[pending], false, "Awaiting confirmation. You can skip this item.", true
     end
     if IsYours(current) then
         return ("Buy %d %s yourself"):format(wants[current], name), false, "The button can't buy gear. Skip it when you have it.", true
@@ -757,7 +620,7 @@ function Auction.Press(client, key, id, one)
     message = nil
     if quote.amount == 0 or GetTime() - quote.at > FRESH then
         D.Event("debug", "Auction", quote.amount == 0 and "NoStock" or "QuoteExpired")
-        message = gear[id] and "That price expired. Refresh prices." or quote.amount > 0 and "That price was old. Checking again." or nil
+        message = quote.amount > 0 and "That price was old. Checking again." or nil
         Forget(id)
         return
     end
@@ -769,14 +632,11 @@ function Auction.Press(client, key, id, one)
             message = "Auction house busy. Press Buy again when ready."
             return
         end
-        local keyToCheck = quote.itemKey
-        if gear[id] then keyToCheck = versions[id] end
-        local offer = keyToCheck and IsSingle(id) and Cheapest(id, keyToCheck)
+        local offer = quote.itemKey and IsSingle(id) and Cheapest(quote.itemKey)
         if not offer or offer.auctionID ~= quote.auction or offer.buyoutAmount ~= quote.total then
             D.Event("info", "Auction", "ListingChanged")
             Forget(id)
-            message = gear[id] and "The listing changed. Refresh prices before buying."
-                or "The listing changed. Check the new price before buying."
+            message = "The listing changed. Check the new price before buying."
             return
         end
     end
@@ -787,7 +647,7 @@ function Auction.Press(client, key, id, one)
     local unpriced = not HasScanPrice(id)
     if (unpriced or Times(id, quote) >= PRICEY) and agreed[id] ~= quote then
         if unpriced then
-            D.Event("info", "Auction", "MissingPriceConfirmation", nil, gear[id] and gear[id].item or id)
+            D.Event("info", "Auction", "MissingPriceConfirmation", nil, id)
             message = NO_SCAN
         else
             D.Event("info", "Auction", "AwaitingSecondClick")
@@ -799,13 +659,12 @@ function Auction.Press(client, key, id, one)
     DropLookup()
     buying = {
         client = client, key = key, item = id, amount = quote.amount, total = quote.total, at = GetTime(),
-        auction = quote.auction, single = quote.auction ~= nil, gear = gear[id] ~= nil,
+        auction = quote.auction, single = quote.auction ~= nil,
         span = D.Begin("Auction", "Purchase", nil, true),
     }
     -- A normal API return does not confirm the purchase. Only response events can do that.
     local span = buying.span
-    D.Event("info", "Auction", buying.single and "BidAttempt" or "QuoteAttempt", span,
-        gear[id] and gear[id].item or id)
+    D.Event("info", "Auction", buying.single and "BidAttempt" or "QuoteAttempt", span, id)
     D.Event("debug", "Auction", "Quantity", span, buying.amount)
     if buying.single then
         buying.confirmed = true -- there is no second step: it costs exactly this
@@ -981,9 +840,8 @@ function ns.OnAuctionError(code)
     -- Gone for the next search, but the bid may still succeed: a late success is credited.
     gone[buying.auction] = true
     refused[buying.auction] = { order = buying, untilTime = GetTime() + GRACE }
-    return CancelPurchase(gear[buying.item] and "The auction house refused. Refresh prices before buying."
-        or "The auction house refused, so nothing was bought. Checking for another.", "AuctionErrorDuringBid",
-        type(code) == "number" and code or nil)
+    return CancelPurchase("The auction house refused, so nothing was bought. Checking for another.",
+        "AuctionErrorDuringBid", type(code) == "number" and code or nil)
 end
 
 ---------------------------------------------------------------- Events, for the mailbox too
@@ -1003,9 +861,6 @@ local handlers = {
     COMMODITY_SEARCH_RESULTS_UPDATED = ns.OnAuctionResults,
     COMMODITY_SEARCH_RESULTS_ADDED = ns.OnAuctionResults,
     ITEM_SEARCH_RESULTS_UPDATED = ns.OnSingleResults,
-    AUCTION_HOUSE_BROWSE_RESULTS_UPDATED = ns.OnBrowseResults,
-    AUCTION_HOUSE_BROWSE_RESULTS_ADDED = ns.OnBrowseResults,
-    ITEM_KEY_ITEM_INFO_RECEIVED = ns.OnItemName,
     COMMODITY_PRICE_UPDATED = function(_, total) return ns.OnAuctionQuote(total) end,
     COMMODITY_PRICE_UNAVAILABLE = ns.OnAuctionUnavailable,
     COMMODITY_PURCHASE_SUCCEEDED = ns.OnAuctionBought,
@@ -1028,14 +883,10 @@ local handlers = {
 -- the handler runs: true when it cannot change anything here, so the listeners are not told.
 -- Each mirrors its handler's first test. Every other event reaches the listeners after its handler.
 local function Ours(id) return lookup ~= nil and lookup.item == id end
-local function Browsing() return lookup ~= nil and gear[lookup.item] ~= nil and not versions[lookup.item] end
 local results = {
     COMMODITY_SEARCH_RESULTS_UPDATED = function(id) return not Ours(id) end,
     COMMODITY_SEARCH_RESULTS_ADDED = function(id) return not Ours(id) end,
-    ITEM_SEARCH_RESULTS_UPDATED = function(itemKey) return not Ours(KeyOf(itemKey)) end,
-    AUCTION_HOUSE_BROWSE_RESULTS_UPDATED = function() return not Browsing() end,
-    AUCTION_HOUSE_BROWSE_RESULTS_ADDED = function() return not Browsing() end,
-    ITEM_KEY_ITEM_INFO_RECEIVED = function() return not (Browsing() and lookup.answered) end,
+    ITEM_SEARCH_RESULTS_UPDATED = function(itemKey) return not Ours(itemKey and itemKey.itemID) end,
     AUCTION_HOUSE_THROTTLED_SYSTEM_READY = function() return not throttled end,
 }
 

@@ -57,10 +57,10 @@ end
 local function emit()
     D.Event("error", "Mail", "ErrorFromMail")
     D.Event("warning", "Auction", "WarningFromAuction")
-    D.Event("warning", "Gear", "WarningFromGear")
+    D.Event("warning", "Enchants", "WarningFromEnchants")
     D.Event("info", "Auction", "InfoFromAuction")
-    D.Event("info", "Gear", "InfoFromGear")
-    D.Event("debug", "Gear", "DebugFromGear")
+    D.Event("info", "Enchants", "InfoFromEnchants")
+    D.Event("debug", "Enchants", "DebugFromEnchants")
 end
 
 -- A fresh recorder at a level and filter, with the same events emitted, then saved as at logout.
@@ -74,18 +74,18 @@ local function capture(level, filter)
     return recorded()
 end
 
--- Info level, filtered to Gear.
-local seen = capture("info", "Gear")
+-- Info level, filtered to Enchants.
+local seen = capture("info", "Enchants")
 assert(seen.WarningFromAuction and seen.ErrorFromMail, "warnings and errors ignore the filter")
-assert(seen.WarningFromGear and seen.InfoFromGear, "the chosen module is recorded")
+assert(seen.WarningFromEnchants and seen.InfoFromEnchants, "the chosen module is recorded")
 assert(not seen.InfoFromAuction, "info from another module stays out")
-assert(not seen.DebugFromGear, "the level still applies")
+assert(not seen.DebugFromEnchants, "the level still applies")
 
--- Error level, filtered to Gear: errors only.
-seen = capture("error", "Gear")
-assert(seen.ErrorFromMail and not seen.WarningFromAuction and not seen.WarningFromGear, "the level still sets how much is kept")
+-- Error level, filtered to Enchants: errors only.
+seen = capture("error", "Enchants")
+assert(seen.ErrorFromMail and not seen.WarningFromAuction and not seen.WarningFromEnchants, "the level still sets how much is kept")
 
 -- No filter: everything up to the level.
 seen = capture("info", "")
-assert(seen.InfoFromAuction and seen.InfoFromGear and seen.WarningFromAuction and not seen.DebugFromGear)
+assert(seen.InfoFromAuction and seen.InfoFromEnchants and seen.WarningFromAuction and not seen.DebugFromEnchants)
 return "Diagnostics filter checks passed"

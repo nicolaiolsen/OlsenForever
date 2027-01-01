@@ -22,8 +22,7 @@ local drawn -- { key, pinned, expires } of the last full redraw, which a price r
 local PRICES_ONLY = {
     Timer = true, COMMODITY_SEARCH_RESULTS_UPDATED = true, COMMODITY_SEARCH_RESULTS_ADDED = true,
     ITEM_SEARCH_RESULTS_UPDATED = true, AUCTION_HOUSE_THROTTLED_SYSTEM_READY = true,
-    AUCTION_HOUSE_BROWSE_RESULTS_UPDATED = true, AUCTION_HOUSE_BROWSE_RESULTS_ADDED = true,
-    ITEM_KEY_ITEM_INFO_RECEIVED = true, COMMODITY_PRICE_UPDATED = true,
+    COMMODITY_PRICE_UPDATED = true,
     COMMODITY_PRICE_UNAVAILABLE = true, COMMODITY_PURCHASE_FAILED = true, AUCTION_HOUSE_SHOW_ERROR = true,
 }
 
@@ -483,7 +482,7 @@ function ns.Refresh(trigger)
         Auction.Claim(client)
     end
     local update = D.Begin("Enchants", "AuctionUpdate")
-    Auction.Update(client, key, needs, true)
+    Auction.Update(client, key, needs)
     D.Finish(update, "Done")
     local render = D.Begin("Enchants", "Render")
     SavePrices(needs)

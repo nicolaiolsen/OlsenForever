@@ -162,13 +162,13 @@ local client = { name = "Test" }
 A.Claim(client)
 local function press(item, short, blocked)
     local list = { { item = item, short = short } }
-    A.Update(client, "test", list, true)
+    A.Update(client, "test", list)
     if item == OIL then
         fire("ITEM_SEARCH_RESULTS_UPDATED", { itemID = item })
     else
         fire("COMMODITY_SEARCH_RESULTS_UPDATED", item)
     end
-    A.Update(client, "test", list, true) -- the page draws the price
+    A.Update(client, "test", list) -- the page draws the price
     A.Press(client, "test")
     assert(A.Busy() == not blocked, "purchase starts only when safe")
 end
@@ -243,7 +243,7 @@ now = now + 121
 press(HERB, 3)
 quote()
 now = now + 9
-A.Update(client, "test", {}, true) -- ours goes unanswered
+A.Update(client, "test", {}) -- ours goes unanswered
 outside(DUST, 1)
 succeed()
 unchanged(14, 1, 0, "that could be our late answer")

@@ -1,6 +1,7 @@
 -- Run from AddOns with Lua 5.1. No game files or network calls.
-local now, stack, requests, loads, more, bids, confirms, mail, gear = 0, nil, 0, 0, 0, 0, 0, 0, 0
-local full, offers, browse, events, notify = false, {}, {}, {}
+local now, stack, requests, loads, more, bids, confirms, mail = 0, nil, 0, 0, 0, 0, 0, 0
+local full, offers, events, notify = false, {}, {}
+
 local function noop() end
 GetTime = function() return now end
 GetMoney = function() return 100000 end
@@ -12,10 +13,10 @@ OlsenForever = {
 }
 C_Item = {
     GetItemMaxStackSizeByID = function() return stack end,
-    IsEquippableItem = function() return false end,
+    IsEquippableItem = function(id) return id == 31 end,
     RequestLoadItemDataByID = function() loads = loads + 1 end,
 }
-local itemKey = { itemID = 30, itemSuffix = 1 }
+local itemKey = { itemID = 30 }
 local auctionID = 987
 C_AuctionHouse = {
     IsThrottledMessageSystemReady = function() return true end,
@@ -27,9 +28,7 @@ C_AuctionHouse = {
     RequestMoreCommoditySearchResults = function() more = more + 1 end,
     StartCommoditiesPurchase = noop, CancelCommoditiesPurchase = noop,
     ConfirmCommoditiesPurchase = function() confirms = confirms + 1 end,
-    SendBrowseQuery = noop, HasFullBrowseResults = function() return true end,
-    GetBrowseResults = function() return browse end,
-    GetItemKeyInfo = function() return { itemName = "Ring" } end,
+
     GetNumItemSearchResults = function() return 1 end,
     GetItemSearchResultInfo = function() return { auctionID = auctionID, buyoutAmount = 100 } end,
     PlaceBid = function() bids = bids + 1 end,
@@ -41,7 +40,7 @@ Auctionator = ordinary
 assert(loadfile("OlsenForever/Auction.lua"))("OlsenForever", ns)
 local A = OlsenForever.Auction
 local client = { name = "Test" }
-local function update(id) A.Update(client, "test", { { item = id, short = 5, one = true } }, true) end
+local function update(id) A.Update(client, "test", { { item = id, short = 5, one = true } }) end
 ns.SetAuctionOpen(true)
 A.Claim(client)
 update(10)
@@ -87,49 +86,58 @@ A.Press(client, "test", 10)
 ns.OnAuctionQuote(80)
 ns.SetAuctionOpen(false)
 assert(mail == 5 and events.UncertainOnReset)
-client.manual = true
-client.onBought = function(_, key) assert(key == "30:1") gear = gear + 1 end
+
+-- Non-stackable equipment stays a manual purchase.
 stack = 1
+ns.itemNames[31] = "Ring"
+ns.SetAuctionOpen(true)
+local priorRequests = requests
+update(31)
+local _, enabled, _, canSkip = A.State(client, "test")
+assert(not enabled and canSkip and requests == priorRequests)
+A.Press(client, "test", 31, true)
+assert(not A.Busy() and bids == 0)
+ns.SetAuctionOpen(false)
+
+ns.itemNames[30] = "Vial"
+local callbacks = 0
+client.onBought = function(key, item, amount)
+    assert(key == "test" and item == 30 and amount == 1)
+    callbacks = callbacks + 1
+end
 local function bid()
     ns.SetAuctionOpen(true)
-    A.AddGear("30:1", 30, "Ring", "Ring", 100)
-    update("30:1")
-    A.CheckGear(client, "30:1")
-    browse = { { itemKey = { itemID = 999 } } }
-    ns.OnBrowseResults()
-    assert(events.UnverifiedBrowse and not A.CheckGear(client, "30:1"))
-    browse = { { itemKey = itemKey } }
-    ns.OnBrowseResults()
-    A.CheckGear(client, "30:1")
+    update(30)
     ns.OnSingleResults(itemKey)
-    assert(A.CheckGear(client, "30:1") == "found")
-    A.Press(client, "test", "30:1")
+    A.Press(client, "test", 30, true)
     assert(A.Busy())
 end
 bid()
 now = now + 9
-update("30:1")
+update(30)
 ns.OnSingleBought(999)
-assert(gear == 0 and A.CheckGear(client, "30:1") == "pending")
+assert(mail == 5 and callbacks == 0)
 ns.OnSingleBought(987)
 ns.OnSingleBought(987)
-assert(gear == 1 and bids == 1 and events.LateBidConfirmed and mail == 5)
+assert(bids == 1 and events.LateBidConfirmed and mail == 6 and callbacks == 1)
 auctionID = 988
 bid()
 ns.SetAuctionOpen(false)
 ns.OnSingleBought(988)
-assert(gear == 2 and mail == 5)
+assert(mail == 7 and callbacks == 2)
 auctionID = 989
 bid()
 ns.SetAuctionOpen(false)
 notify(nil, "MAIL_SHOW")
 ns.OnSingleBought(989)
-assert(gear == 2 and mail == 5)
+assert(mail == 7 and callbacks == 2, "the inbox counts the receipt after a mailbox visit")
+client.onBought = nil
+local beforeOil = mail
 -- Minor Wizard Oil: the player has one in mail. Buy 1 must still offer
 -- a single auction at 3s 91c even when the result groups 80 at that price.
 local oil, oilKey = 20744, { itemID = 20744 }
 ns.itemNames[oil] = "Minor Wizard Oil"
-client.manual, client.onBought = false, nil
+
 ns.SetAuctionOpen(true)
 local listings = {
     { auctionID = 1001, quantity = 80, buyoutAmount = 391 },
@@ -147,7 +155,7 @@ C_AuctionHouse.StartCommoditiesPurchase = function() error("oil used commodity p
 local placed = {}
 C_AuctionHouse.PlaceBid = function(id, price) table.insert(placed, { id, price }) end
 local function oilSearch(short)
-    A.Update(client, "test", { { item = oil, short = short, one = true } }, true)
+    A.Update(client, "test", { { item = oil, short = short, one = true } })
     ns.OnSingleResults(oilKey)
 end
 oilSearch(0)
@@ -165,16 +173,16 @@ listings[1].buyoutAmount = 391
 oilSearch(0)
 A.Press(client, "test", oil, true)
 A.Press(client, "test", oil, true)
-assert(#placed == 1 and placed[1][1] == 1011 and placed[1][2] == 391 and mail == 5)
+assert(#placed == 1 and placed[1][1] == 1011 and placed[1][2] == 391 and mail == beforeOil)
 ns.OnSingleBought(1011)
-assert(mail == 6)
+assert(mail == beforeOil + 1)
 oilSearch(3)
 local _, enabled, _, amount, total = A.ItemState(client, oil)
 assert(events.ListingGone and enabled and amount == 1 and total == 392)
 A.Press(client, "test", oil)
 assert(#placed == 2 and placed[2][1] == 1002 and placed[2][2] == 392)
 ns.OnSingleBought(1002)
-assert(mail == 7)
+assert(mail == beforeOil + 2)
 -- No usable auctions, then a grouped offer above the high-price threshold.
 listings[3].containsAccountItem = true
 oilSearch(0)
@@ -189,7 +197,7 @@ assert(events.AwaitingSecondClick and #placed == 2 and not A.Busy())
 A.Press(client, "test", oil, true)
 assert(#placed == 3 and placed[3][1] == 1003 and placed[3][2] == 394)
 ns.OnSingleBought(1003)
-assert(mail == 8)
+assert(mail == beforeOil + 3)
 -- A stale result must not make "None" permanent or trigger another bid.
 local span = {}
 OlsenForever.Diagnostics.Begin = function(_, name) if name == "Search" then return span end end
@@ -237,7 +245,7 @@ local function bidOn(auction)
     listings = { { auctionID = auction, quantity = 1, buyoutAmount = 500 } }
     ns2.SetAuctionOpen(true)
     A2.Claim(client2)
-    A2.Update(client2, "second", { { item = oil, short = 0, one = true } }, true)
+    A2.Update(client2, "second", { { item = oil, short = 0, one = true } })
     ns2.OnSingleResults(oilKey)
     A2.Press(client2, "second", oil, true)
     assert(A2.Busy(), "bid placed")
@@ -265,7 +273,7 @@ ns2.OnSingleBought(2004)
 assert(mail == before + 1 and events.LateBidAfterError, "the inbox counts it")
 ns2.SetAuctionOpen(true)
 A2.Claim(client2)
-A2.Update(client2, "second", { { item = oil, short = 0, one = true } }, true)
+A2.Update(client2, "second", { { item = oil, short = 0, one = true } })
 events.UncertainRetryBlocked = nil
 ns2.OnSingleResults(oilKey)
 A2.Press(client2, "second", oil, true)
@@ -315,7 +323,7 @@ local function sorted(id, size, keyInfo)
     stack, info, lastSort, events.AwaitingItemData = size, keyInfo, nil, nil
     ns2.SetAuctionOpen(true)
     A2.Claim(client2)
-    A2.Update(client2, "second", { { item = id, short = 5, one = true } }, true)
+    A2.Update(client2, "second", { { item = id, short = 5, one = true } })
     return lastSort
 end
 assert(sorted(51, 20, nil) == 0, "no item key info: the stack size says commodity")
@@ -359,7 +367,7 @@ local function open3()
     ns3.SetAuctionOpen(true)
     A3.Claim(client3)
 end
-local function list3(id, short) A3.Update(client3, "third", { { item = id, short = short, one = true } }, true) end
+local function list3(id, short) A3.Update(client3, "third", { { item = id, short = short, one = true } }) end
 local function searchOre(short)
     list3(ore, short)
     ns3.OnAuctionResults(ore)
@@ -401,11 +409,13 @@ rows = { { quantity = 10, unitPrice = 7 } }
 searchOre(5)
 local bought = #started
 A3.Press(client3, "third", ore)
-now = now + 9
-A3.CheckItem(client3, ore) -- forgets the quote, and what was agreed with it
+now = now + 181
+A3.Press(client3, "third", ore)
+list3(ore, 5)
+
 ns3.OnAuctionResults(ore)
 A3.Press(client3, "third", ore)
-assert(#started == bought, "a quote looked up afresh is asked about again")
+assert(#started == bought, "an expired quote requires fresh confirmation after the price is refreshed")
 now = now + 9
 searchOre(6) -- the list now wants one more
 assert(select(3, A3.State(client3, "third")) == nil, "the message goes with what was asked about")
@@ -467,7 +477,10 @@ assert(A3.ConfirmedEmpty(client3, ore), "it stands while the list moves on")
 now = now + 181
 assert(not A3.ConfirmedEmpty(client3, ore), "old")
 assert(commodity({}, true))
-A3.CheckItem(client3, ore)
+now = now + 9
+A3.Press(client3, "third", ore)
+list3(ore, 5)
+assert(A3.IsLookingUp(ore))
 assert(not A3.ConfirmedEmpty(client3, ore), "pending")
 now = now + 9
 assert(not A3.ConfirmedEmpty(client3, ore), "unanswered")

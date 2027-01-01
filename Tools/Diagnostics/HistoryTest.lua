@@ -9,7 +9,7 @@ local run = { start = 0, filter = "All", level = "warning", metrics = {}, counte
 
 local function capture(n, module)
     store.Open("test")
-    for i = 1, n do store.Append(i, "info", module or "Gear", "test") end
+    for i = 1, n do store.Append(i, "info", module or "Enchants", "test") end
 end
 
 local function check(retained, lost, incoming, profiling)

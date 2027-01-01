@@ -7,8 +7,8 @@ Experimental. Off by default. Open `/of`, choose **Mage** under **Experimental**
 A button on the bag window, in group 1: on the bag-slot row, right under **Sort**. Each click casts Comprehend Scroll on the next scroll in your bags, from the first bag and slot on. One scroll per click, nothing automatic.
 
 - A scroll is an item whose tooltip says "Requires Comprehension (n)". Scrolls your rank is too low for (the game shows that line in red) are skipped and not counted.
-- The number on the button is how many scrolls you can read.
-- The button is hidden when you have none, or haven't learned Comprehend Scroll.
+- The number on the button is how many scrolls you can read. Hover it to see which scroll is next, or how many you carry that need a higher Comprehension rank, and which rank.
+- The button is always there once you know Comprehend Scroll. With nothing you can read it is grey and a click does nothing.
 - In combat the button turns grey and does nothing. It works again as combat ends.
 - With **Show bag slots** off in atrocityEssentials' bag settings, the button sits outside the window's top left corner instead. With EllesmereUI's bags it is always there.
 

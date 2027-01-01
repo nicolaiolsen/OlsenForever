@@ -126,12 +126,12 @@ C_Item = {
     RequestLoadItemDataByID = noop,
     GetItemNameByID = function() return nil end,
 }
-local ready, searches, searchesFor, browses = true, 0, {}, 0
+local ready, searches, searchesFor = true, 0, {}
 local offers = { [A_] = { { quantity = 10, unitPrice = 10 } }, [B_] = { { quantity = 10, unitPrice = 20 } },
     [C_] = { { quantity = 10, unitPrice = 30 } }, [OTHER] = { { quantity = 1, unitPrice = 1 } } }
 local listing = { { auctionID = 777, quantity = 1, buyoutAmount = 300 } }
 local starts, cancels, confirms, bids, lastStart = 0, 0, 0, {}, nil
-local browseRows, browseName = {}, nil
+
 C_AuctionHouse = {
     IsThrottledMessageSystemReady = function() return ready end,
     MakeItemKey = function(id) return { itemID = id } end,
@@ -146,11 +146,7 @@ C_AuctionHouse = {
     StartCommoditiesPurchase = function(id, amount) starts, lastStart = starts + 1, { id, amount } end,
     CancelCommoditiesPurchase = function() cancels = cancels + 1 end,
     ConfirmCommoditiesPurchase = function() confirms = confirms + 1 end,
-    SendBrowseQuery = function() browses = browses + 1 end,
-    HasFullBrowseResults = function() return true end,
-    RequestMoreBrowseResults = noop,
-    GetBrowseResults = function() return browseRows end,
-    GetItemKeyInfo = function() return browseName and { itemName = browseName } or nil end,
+
     GetNumItemSearchResults = function() return #listing end,
     GetItemSearchResultInfo = function(_, i) return listing[i] end,
     PlaceBid = function(id, price) bids[#bids + 1] = { id, price } end,
@@ -187,13 +183,13 @@ local TARGET = AtLeast(version, "1.18.0")
 
 -------------------------------------------------------------------- Listeners
 -- "cons" stands in for the Consumables page: each notification re-plans the list from
--- what is still short and lets the shared engine choose the next search. "gear" stands
--- in for Gear's listener, which scans the mailbox itself on MAIL_INBOX_UPDATE.
+-- what is still short. A second listener checks synchronous mail delivery.
+
 local scenario, stats, order = "Login", {}, {}
 local function Stat()
     local s = stats[scenario]
     if not s then
-        s = { fired = 0, cons = 0, gear = 0, sync = 0, late = 0, searches = 0, frames = {} }
+        s = { fired = 0, cons = 0, other = 0, sync = 0, late = 0, searches = 0, frames = {} }
         stats[scenario], order[#order + 1] = s, scenario
     end
     return s
@@ -214,19 +210,19 @@ local function List()
     end
     return list
 end
-local function PageTimer() if pageShown then A.Update(cons, "cons", List(), true) end end
-local gearSaw = {}
+local function PageTimer() if pageShown then A.Update(cons, "cons", List()) end end
+local otherSaw = {}
 local draw -- only in the 1.18.0 click scenario: the page queues its redraw for the next frame
 OlsenForever.OnTrade(function()
     Note("cons")
     if draw then draw.pending = draw.pending or pageShown else PageTimer() end
 end)
 OlsenForever.OnTrade(function(event)
-    Note("gear")
+    Note("other")
     for _, name in ipairs({ "MAIL_SHOW", "MAIL_INBOX_UPDATE", "MAIL_CLOSED", "BAG_UPDATE_DELAYED" }) do
-        if Has(event, name) then gearSaw[name] = (gearSaw[name] or 0) + 1 end
+        if Has(event, name) then otherSaw[name] = (otherSaw[name] or 0) + 1 end
     end
-    if Has(event, "MAIL_INBOX_UPDATE") then mailLog[#mailLog + 1] = "GearScan" end
+    if Has(event, "MAIL_INBOX_UPDATE") then mailLog[#mailLog + 1] = "Listener" end
 end)
 
 local IMMEDIATE = {
@@ -238,10 +234,10 @@ local IMMEDIATE = {
 local function Send(event, ...)
     local s = Stat()
     s.fired = s.fired + 1
-    local before = s.cons + s.gear
+    local before = s.cons + s.other
     assert(Fire(event, ...), event .. " is not registered")
     if IMMEDIATE[event] then
-        assert(s.cons + s.gear - before == 2, event .. " must reach both listeners inside the event")
+        assert(s.cons + s.other - before == 2, event .. " must reach both listeners inside the event")
     end
 end
 local function Begin(name)
@@ -293,12 +289,14 @@ Close()
 assert(searchesFor[A_] == 2 and searchesFor[B_] == 1, "the next item is searched by the end of the frame")
 local resultsBurst = stats.ResultsBurst
 
--- Events that change nothing here: another addon's results, item names and browse
--- results with no gear lookup.
+-- Results from another addon do not disturb the active search.
+
 Begin("Irrelevant")
 for _ = 1, 10 do Send("COMMODITY_SEARCH_RESULTS_UPDATED", OTHER) end
-for _ = 1, 5 do Send("ITEM_KEY_ITEM_INFO_RECEIVED", OTHER) end
-for _ = 1, 3 do Send("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED") end
+assert(not Fire("ITEM_KEY_ITEM_INFO_RECEIVED", OTHER))
+assert(not Fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED"))
+assert(not Fire("AUCTION_HOUSE_BROWSE_RESULTS_ADDED"))
+
 Send("ITEM_SEARCH_RESULTS_UPDATED", { itemID = OTHER })
 Close()
 assert(A.IsLookingUp(B_) and searchesFor[OTHER] == nil and searchesFor[B_] == 1, "irrelevant events leave the lookup alone")
@@ -359,7 +357,7 @@ Begin("Mailbox")
 Send("MAIL_SHOW")
 assert(mailLog[#mailLog] == "Open", "the mailbox opens inside its event")
 Send("MAIL_INBOX_UPDATE")
-assert(mailLog[#mailLog - 1] == "Scan" and mailLog[#mailLog] == "GearScan", "the core scan runs before the listeners")
+assert(mailLog[#mailLog - 1] == "Scan" and mailLog[#mailLog] == "Listener", "the core scan runs before the listeners")
 Send("BAG_UPDATE_DELAYED")
 assert(mailLog[#mailLog] == "Bags")
 Send("MAIL_INBOX_UPDATE")
@@ -367,35 +365,8 @@ Send("AUCTION_HOUSE_PURCHASE_COMPLETED", 777)
 assert((mailed[D_] or 0) == 0 and seen.LateBidConfirmed, "after a mail visit the inbox counts the late bid")
 Send("MAIL_CLOSED")
 Close()
-assert(table.concat(mailLog, ",") == "Open,Scan,GearScan,Bags,Scan,GearScan,Close", table.concat(mailLog, ","))
-assert(gearSaw.MAIL_INBOX_UPDATE == 2 and gearSaw.MAIL_SHOW == 1 and gearSaw.MAIL_CLOSED == 1)
-
--- Gear finds a version by browsing: a burst of browse pages, then the item name arrives.
-Begin("Browse")
-pageShown = false
-A.Release(cons)
-local gearClient = { name = "Gear", manual = true }
-A.Claim(gearClient)
-Send("AUCTION_HOUSE_SHOW")
-local key, itemKey = "30:1", { itemID = 30, itemSuffix = 1 }
-stacks[30] = 1
-A.AddGear(key, 30, "Ring", "Ring of the Owl", 100)
-A.Update(gearClient, "gear", { { item = key, short = 1, one = true } }, true)
-A.CheckGear(gearClient, key)
-assert(browses == 1)
-browseRows = { { itemKey = itemKey } }
-for _ = 1, 3 do Send("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED") end
-Send("AUCTION_HOUSE_BROWSE_RESULTS_ADDED")
-assert(A.IsLookingUp(key), "a browse result without the name keeps waiting")
-browseName = "Ring of the Owl"
-Send("ITEM_KEY_ITEM_INFO_RECEIVED", 30)
-assert(not A.IsLookingUp(key), "the version is found inside the name event")
-Send("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
-Close()
-local before = searchesFor[30] or 0
-A.CheckGear(gearClient, key)
-assert(searchesFor[30] == before + 1 and browses == 1, "the version found is searched, not browsed again")
-EndFrame()
+assert(table.concat(mailLog, ",") == "Open,Scan,Listener,Bags,Scan,Listener,Close", table.concat(mailLog, ","))
+assert(otherSaw.MAIL_INBOX_UPDATE == 2 and otherSaw.MAIL_SHOW == 1 and otherSaw.MAIL_CLOSED == 1)
 
 -------------------------------------------------------------------- Targets for 1.18.0
 local function MaxPerFrame(s)
@@ -404,19 +375,17 @@ local function MaxPerFrame(s)
     return most
 end
 if TARGET then
-    assert(irrelevant.cons + irrelevant.gear == 0, "irrelevant events must not notify listeners")
+    assert(irrelevant.cons + irrelevant.other == 0, "irrelevant events must not notify listeners")
     assert(MaxPerFrame(readyBurst) <= 1, "a ready burst notifies each listener once per frame")
     assert(MaxPerFrame(resultsBurst) <= 1, "a results burst notifies each listener once per frame")
-    -- The opening is immediate; the browse pages and the item name combine into one more.
-    assert(MaxPerFrame(stats.Browse) <= 2, "a browse burst notifies each listener once per frame")
 
     -- Kept apart from the scenarios above so their counts stay comparable with 1.17.0. Pages
     -- now draw a change on a later frame, so a click can land between a new price and its
     -- redraw. That click saw the old page and must buy nothing; the press after the redraw buys
     -- what is shown. B gets its first price, then C's shown price changes.
     Begin("InterleavedClick")
-    A.Release(gearClient)
-    A.Claim(cons)
+    Send("AUCTION_HOUSE_SHOW")
+
     pageShown, draw = true, { pending = false, count = 0 }
     local page = CreateFrame("Frame")
     page:SetScript("OnUpdate", function()
@@ -460,14 +429,20 @@ if TARGET then
     EndFrame()
 
     -- C is priced and drawn at 150, looked up again, and comes back at 225.
-    if not A.IsLookingUp(C_) then A.CheckItem(cons, C_) end
+    if not A.IsLookingUp(C_) then PageTimer() end
     assert(A.IsLookingUp(C_), "C is looked up")
     Send("COMMODITY_SEARCH_RESULTS_UPDATED", C_)
     ClickUntilDrawn(C_, starts, "first")
     assert(select(5, A.ItemState(cons, C_)) == 150, "the page shows C at 150")
-    now = now + 9 -- the redraw's next lookup times out; C's shown price is still fresh
-    A.CheckItem(cons, C_)
-    assert(A.IsLookingUp(C_), "C's price is looked up again")
+    now = now + 9 -- any other lookup has timed out, but C's quote is still fresh
+    NEED[C_] = 6
+    PageTimer()
+    assert(A.IsLookingUp(C_), "a different quantity starts another search")
+    -- Restore the displayed quantity before the pending search answers.
+    NEED[C_] = 5
+    PageTimer()
+    assert(A.IsLookingUp(C_) and select(5, A.ItemState(cons, C_)) == 150,
+        "the old price is still shown while the new search is in flight")
     startsBefore, confirmsBefore = starts, confirms
     offers[C_] = { { quantity = 10, unitPrice = 45 } }
     Send("COMMODITY_SEARCH_RESULTS_UPDATED", C_)
@@ -485,14 +460,14 @@ end
 
 -------------------------------------------------------------------- Report
 local rows = { ("Auction dispatch checks passed (%s, %s targets)"):format(version, TARGET and "1.18" or "baseline"),
-    "scenario          events  cons  gear  sync  late  maxPerFrame  searches" }
-local total = { fired = 0, cons = 0, gear = 0, sync = 0, late = 0, searches = 0 }
+    "scenario          events  cons  other  sync  late  maxPerFrame  searches" }
+local total = { fired = 0, cons = 0, other = 0, sync = 0, late = 0, searches = 0 }
 for _, name in ipairs(order) do
     local s = stats[name]
-    rows[#rows + 1] = ("%-17s %6d %5d %5d %5d %5d %12d %9d"):format(name, s.fired, s.cons, s.gear, s.sync, s.late,
+    rows[#rows + 1] = ("%-17s %6d %5d %5d %5d %5d %12d %9d"):format(name, s.fired, s.cons, s.other, s.sync, s.late,
         MaxPerFrame(s), s.searches)
     for k in pairs(total) do total[k] = total[k] + s[k] end
 end
-rows[#rows + 1] = ("%-17s %6d %5d %5d %5d %5d %12s %9d"):format("Total", total.fired, total.cons, total.gear,
+rows[#rows + 1] = ("%-17s %6d %5d %5d %5d %5d %12s %9d"):format("Total", total.fired, total.cons, total.other,
     total.sync, total.late, "", searches)
 return table.concat(rows, "\n")

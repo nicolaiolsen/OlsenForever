@@ -1,5 +1,5 @@
 -- Run from AddOns with Lua 5.1. No game files, saved data or network calls.
--- Loads the core engine and the real Consumables, Enchants and Gear pages and their listener
+-- Loads the core engine and the real Consumables and Enchants pages and their listener
 -- wiring, then fires events through the core's event frame. Checks that a burst of
 -- notifications redraws a page once on its next frame, with the strongest trigger, that the
 -- handlers still run inside their events, and that a click before the redraw buys nothing.
@@ -90,10 +90,9 @@ OlsenForever = {
 }
 OlsenForeverConsumablesCharDB = { lists = {}, picks = {}, amounts = {}, batch = {}, hours = 3 }
 OlsenForeverEnchantsCharDB = { view = "crusader" }
-OlsenForeverGearCharDB = {}
 
 local C, E = { char = OlsenForeverConsumablesCharDB }, {}
-local G = { client = { name = "the Gear page", manual = true }, SLOTS = {}, HasList = function() return true end }
+
 local function load(path, target) assert(loadfile(path .. ".lua"))("Test", target) end
 load("OlsenForeverConsumables/Items", C)
 load("OlsenForeverEnchants/Enchants", E)
@@ -103,14 +102,6 @@ load("OlsenForeverConsumables/Tab", C)
 load("OlsenForeverConsumables/Menu", C)
 load("OlsenForeverEnchants/Tab", E)
 load("OlsenForeverEnchants/Menu", E)
--- Gear's page, with its planner and search queue left out.
-G.ScanMail = function() tinsert(log, "GearScan") end
-G.Lists = function() return {}, {}, {} end
-G.UpdateSearch = function(rows) OlsenForever.Auction.Update(G.client, "gear", rows, false) end
-G.SearchState = function() return "Search gear", true end
-G.Covers, G.HasScan, G.ResetSearch, G.Forget = function() return true end, function() return true end, noop, noop
-load("OlsenForeverGear/Tab", G)
-load("OlsenForeverGear/Menu", G)
 
 local function Fire(event, ...)
     for _, f in ipairs({ unpack(frames) }) do
@@ -135,7 +126,7 @@ local function Show(page) page.visible = true page.scripts.OnShow() end
 local function Hide(page) page.visible = false page.scripts.OnHide() end
 
 Fire("PLAYER_LOGIN")
-local consPage, enchPage, gearPage = Page(C.BuildPage), Page(E.BuildPage), Page(G.BuildPage)
+local consPage, enchPage = Page(C.BuildPage), Page(E.BuildPage)
 local consBuy = buttons[""][2] -- after Change amounts
 Fire("AUCTION_HOUSE_SHOW")
 
@@ -149,7 +140,7 @@ Fire("BAG_UPDATE_DELAYED")
 assert(log[#log] == "Bags" and N("ConsumablesRefreshesBatched") == 1, "bags run at once and join the redraw")
 Fire("COMMODITY_SEARCH_RESULTS_UPDATED", first) -- a late page for a finished lookup
 Fire("COMMODITY_SEARCH_RESULTS_UPDATED", 999) -- someone else's search
-Fire("ITEM_KEY_ITEM_INFO_RECEIVED", 999)
+Fire("ITEM_SEARCH_RESULTS_UPDATED", { itemID = 999 })
 Fire("AUCTION_HOUSE_THROTTLED_SYSTEM_READY")
 assert(N("AuctionNotificationsSkipped") == 4 and N("ConsumablesRefreshesBatched") == 1, "no-op events tell nobody")
 -- A click before the redraw saw the old page: it buys nothing, and its own refresh draws the new one.
@@ -191,7 +182,7 @@ EndFrame()
 Show(consPage)
 EndFrame()
 assert(N("ConsumablesRedraws") == redraws + 2, "no stale redraw after hiding")
--- The half-second timer refresh is traced as one Tick, as in Gear and Enchants.
+-- The half-second timer refresh is traced as one Tick, as in Enchants.
 local ticks, diag = 0, OlsenForever.Diagnostics
 diag.Begin = function(_, name, _, mode) if name == "Tick" and mode == "tick" then ticks = ticks + 1 end end
 EndFrame(0.6)
@@ -223,22 +214,19 @@ Show(enchPage)
 assert(N("EnchantsRedraws") == 4)
 EndFrame()
 assert(N("EnchantsRedraws") == 4 and N("EnchantsPriceRedraws") == 2, "no stale redraw after reopening")
-Hide(enchPage)
+local beforeMail = N("EnchantsRedraws")
 
--------------------------------------------------------------------- Gear
-Show(gearPage)
-assert(N("GearRedraws") == 1)
 wipe(log)
 Fire("MAIL_SHOW")
 Fire("MAIL_INBOX_UPDATE")
 Fire("MAIL_INBOX_UPDATE")
 Fire("MAIL_CLOSED")
-assert(table.concat(log, ",") == "Open,Scan,GearScan,Scan,GearScan,Close", table.concat(log, ","))
-assert(N("GearRedraws") == 1, "the mail scans ran at once, the redraw waits")
+assert(table.concat(log, ",") == "Open,Scan,Scan,Close", table.concat(log, ","))
+assert(N("EnchantsRedraws") == beforeMail, "the mail scans ran at once, the redraw waits")
 EndFrame()
-assert(N("GearRedraws") == 2, "four notices, one redraw")
-Hide(gearPage)
+assert(N("EnchantsRedraws") == beforeMail + 1, "four notices, one redraw")
+Hide(enchPage)
+
 Fire("AUCTION_HOUSE_CLOSED")
 return ("Page batch checks passed: %d notices, %d skipped, %d redraws"):format(N("AuctionNotifications"),
-    N("AuctionNotificationsSkipped"), N("ConsumablesRedraws") + N("EnchantsRedraws") + N("EnchantsPriceRedraws")
-    + N("GearRedraws"))
+    N("AuctionNotificationsSkipped"), N("ConsumablesRedraws") + N("EnchantsRedraws") + N("EnchantsPriceRedraws"))
