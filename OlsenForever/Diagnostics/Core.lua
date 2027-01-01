@@ -13,6 +13,7 @@ local rank = {}
 for i, level in ipairs(D.levels) do rank[level] = i end
 
 local clock, clockName, origin, opened, active, run, nextID, current, generation
+local window -- the first seconds in the world, read while profiling (see StartWindow)
 local threshold, tracing, filter, chosen = 0, false, "All", {}
 
 clockName, clock = "GetTimePreciseSec", GetTimePreciseSec
@@ -126,11 +127,48 @@ local function Safe(fn, ...)
     if ok then return result end
     active, tracing, current, threshold = false, false, nil, 0
     WoW("Cancel")
+    if window and window.ticker then pcall(window.ticker.Cancel, window.ticker) end
+    window = nil
     if run then pcall(Stop, "Failed") end
     if not D.failed then
         D.failed = true
         pcall(print, "Olsen Forever: Diagnostics stopped after a recorder error. Some data may be missing.")
     end
+end
+
+-- While profiling, the first WINDOW seconds after a login or reload: which addons slow
+-- that moment down. It starts once the login record is saved and is added to it. A reload,
+-- logout or the end of profiling cuts it short. A fault leaves only these figures out.
+local WINDOW = 10
+local function EndWindow(state)
+    local open = window
+    window = nil
+    if not open then return end
+    if open.ticker then pcall(open.ticker.Cancel, open.ticker) end
+    local at = Now()
+    local ok, rows = WoW("WindowFinish", open.w)
+    open.cost = open.cost + Now() - at
+    if not ok then state, rows = "Failed", nil end
+    Store.SaveWindow(state, #open.w.seconds, open.cost, open.w.skipped, rows, open.w.seconds)
+end
+local function TickWindow(w)
+    if not window or window.w ~= w then return end
+    local at = Now()
+    local ok = WoW("WindowTick", w)
+    window.cost = window.cost + Now() - at
+    window.ticks = window.ticks + 1
+    if not ok then EndWindow("Failed")
+    elseif window.ticks >= WINDOW then EndWindow("Done") end
+end
+local function StartWindow()
+    local at = Now()
+    local ok, w, reason = WoW("WindowStart")
+    if not (ok and w) then
+        Store.SaveWindow(ok and reason or "Failed", 0, Now() - at, 0)
+        return
+    end
+    window = { w = w, cost = Now() - at, ticks = 0 }
+    window.ticker = C_Timer.NewTicker(1, function() Safe(TickWindow, w) end, WINDOW)
 end
 
 local function Configure()
@@ -293,12 +331,15 @@ end
 function D.Stop()
     if not run then return end
     D.options.profiling = nil
+    if window then Safe(EndWindow, "Cut") end
     local id = Safe(Stop, "Stopped")
     if id then D.Setting("Profiling", "Stopped", id) end
     return id
 end
 local function Clear()
     WoW("Cancel")
+    if window and window.ticker then window.ticker:Cancel() end
+    window = nil
     run, current, generation = nil, nil, generation + 1
     D.options.profiling = nil
     Store.Clear()
@@ -357,11 +398,13 @@ local function SaveBoot(initial, reloading)
     boot.kind = initial and "Login" or reloading and "Reload" or "Other"
     boot.saved = true
     Store.SaveBoot(boot)
+    if run then StartWindow() end
 end
 local function Close()
     -- Saving completed runs and the ring must not depend on a working clock,
     -- a successful final profile, or the recorder still accepting events.
     -- With the switch still on, the next session starts a new run.
+    if window then Safe(EndWindow, "Cut") end
     if run then Safe(Stop, D.options and D.options.profiling and "Continued" or "Interrupted") end
     if opened then Safe(Store.Close) end
     opened = false

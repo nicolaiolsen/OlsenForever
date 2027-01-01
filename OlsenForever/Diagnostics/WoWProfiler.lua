@@ -4,6 +4,8 @@
 --
 -- At start and stop: the slow-frame counts and the peak of each tracked addon.
 -- Every second: each tracked addon's recent average, and the busiest other addons.
+-- A run under way at login or reload also reads every loaded addon for the first
+-- seconds in the world (Window* below), to show which of them slow that moment down.
 -- Every call is protected. A missing or switched-off profiler leaves the run without
 -- these figures and never stops our own recording.
 local _, ns = ...
@@ -125,6 +127,88 @@ function W.Start()
         if not pcall(Sample) then W.Cancel() end -- stop sampling, keep what was gathered
     end)
     return wow
+end
+
+---------------------------------------------------------------- After entering the world
+
+-- While profiling, the first seconds after a login or reload. Every loaded addon is read
+-- once at the start and once at the end: the difference is its slow frames in the window.
+-- The two totals are also read once a second, for a timeline. Core times and saves it.
+local OTHERS = 10 -- other addons kept, those with the most slow frames
+
+-- Returns the window, or nil with the reason it is unavailable.
+function W.WindowStart()
+    local P, M = API()
+    if not P then return nil, C_AddOnProfiler and "Off" or "Unavailable" end
+    local w = { names = {}, mine = {}, start = {}, seconds = {}, skipped = 0 }
+    for i = 1, C_AddOns.GetNumAddOns() do
+        local name = C_AddOns.GetAddOnInfo(i)
+        if name and C_AddOns.IsAddOnLoaded(name) then
+            if Usable(name) then
+                w.names[#w.names + 1] = name
+                if name:match("^OlsenForever%w*$") then w.mine[name] = true end
+            else
+                w.skipped = w.skipped + 1
+            end
+        end
+    end
+    w.names[#w.names + 1] = ALL
+    w.names[#w.names + 1] = GAME
+    for _, name in ipairs(w.names) do w.start[name] = Snapshot(P, M, name) end
+    w.last = { [ALL] = w.start[ALL], [GAME] = w.start[GAME] }
+    return w
+end
+
+-- Slow frames since the previous second, over 10, 50 and 100 ms, for both totals.
+function W.WindowTick(w)
+    local P, M = API()
+    if not P then return end
+    local row, k = {}, 0
+    for _, name in ipairs({ GAME, ALL }) do
+        local now, before = Snapshot(P, M, name), w.last[name]
+        for _, i in ipairs({ 3, 4, 5 }) do
+            k = k + 1
+            if now[i] and before[i] then row[k] = math.max(0, now[i] - before[i]) end
+        end
+        w.last[name] = now
+    end
+    w.seconds[#w.seconds + 1] = row
+end
+
+local function Slower(a, b)
+    for i = #COUNTS, 2, -1 do
+        local x, y = a.counts[i] or 0, b.counts[i] or 0
+        if x ~= y then return x > y end
+    end
+    return a.name < b.name
+end
+
+-- Rows for the totals, every Olsen Forever addon, and the other addons with slow frames.
+-- counts[i] are frames over COUNTS[i] during the window. peakStop above peakStart means
+-- the addon's worst frame since the game started counting came in the window.
+function W.WindowFinish(w)
+    local P, M = API()
+    local rows, others = {}, {}
+    for _, name in ipairs(w.names) do
+        local finish = P and Snapshot(P, M, name) or {}
+        local start = w.start[name]
+        local row = { name = name, peakStart = start.peak, peakStop = finish.peak, counts = {},
+            kind = (name == ALL or name == GAME) and "total" or w.mine[name] and "own" or "other" }
+        local slow = false
+        for i = 1, #COUNTS do
+            if start[i] and finish[i] then
+                row.counts[i] = math.max(0, finish[i] - start[i])
+                if i > 1 and row.counts[i] > 0 then slow = true end
+            end
+        end
+        if row.kind ~= "other" then rows[#rows + 1] = row
+        elseif slow or (row.peakStop and row.peakStart and row.peakStop > row.peakStart) then
+            others[#others + 1] = row
+        end
+    end
+    table.sort(others, Slower)
+    for i = 1, math.min(OTHERS, #others) do rows[#rows + 1] = others[i] end
+    return rows
 end
 
 -- Turns the run's figures into rows: per tracked addon the recent average over the

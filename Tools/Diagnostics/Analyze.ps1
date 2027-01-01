@@ -9,6 +9,8 @@ any possible late bid links, without changing the recorded trace IDs.
 All ID arguments are numbers. -Top limits each event summary to 10 by default.
 Every report starts with the retained logins and reloads, and the per-module
 load and startup times of the selected session, or the latest one recorded.
+A login or reload made while profiling also shows the addons with slow
+frames in its first ten seconds in the world, and a timeline per second.
 .EXAMPLE
 powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\Tools\Diagnostics\Analyze.ps1 -Path 'C:\captures\OlsenForever.lua'
 .EXAMPLE
@@ -40,6 +42,9 @@ $boots = @{}
 $loads = [Collections.Generic.List[object]]::new()
 $wowState = @{}
 $wow = [Collections.Generic.List[object]]::new()
+$windows = @{}
+$slow = [Collections.Generic.List[object]]::new()
+$seconds = [Collections.Generic.List[object]]::new()
 $invalid = 0
 function Get-Ms($text) { if ($text) { [double]$text } }
 function Test-WaitName($name) {
@@ -121,6 +126,23 @@ foreach ($record in $records) {
                     Raw = $f[11..17]
                 })
             }
+            A {
+                if ($f.Length -ne 7) { $invalid++; break }
+                $windows[$id] = [pscustomobject]@{
+                    State = $f[3]; Seconds = [long]$f[4]; Cost = [double]$f[5]; Skipped = [long]$f[6]
+                }
+            }
+            P {
+                if ($f.Length -ne 14 -or $f[3] -notin 'own','total','other') { $invalid++; break }
+                $slow.Add([pscustomobject]@{
+                    Session = $id; Kind = $f[3]; Name = $f[4]
+                    PeakStart = Get-Ms $f[5]; PeakStop = Get-Ms $f[6]; Raw = $f[7..13]
+                })
+            }
+            T {
+                if ($f.Length -ne 10) { $invalid++; break }
+                $seconds.Add([pscustomobject]@{ Session = $id; Second = [long]$f[3]; Raw = $f[4..9] })
+            }
             default { $invalid++ }
         }
     } catch { $invalid++ }
@@ -130,13 +152,22 @@ function Format-Ms($n, $digits = 1) { if ($null -eq $n) { '-' } else { "{0:F$dig
 if ($boots.Count) {
     # Startup records are kept for the last ten logins and reloads, even quiet ones.
     'Recent logins and reloads (ms from the first Olsen Forever file)'
-    '  Session  Started (UTC)         Kind      Version   To login  To world  Suite files  Suite startup'
+    '  Session  Started (UTC)         Kind      Version   To login  To world  Suite files  Suite startup  First 10 s'
     foreach ($b in $boots.Values | Sort-Object Session) {
         $mine = @($loads | Where-Object Session -eq $b.Session)
         $files = ($mine | Where-Object { $null -ne $_.Files } | Measure-Object Files -Sum).Sum
         $startup = ($mine | Where-Object { $null -ne $_.Startup } | Measure-Object Startup -Sum).Sum
-        '{0,9}  {1,-20}  {2,-8}  {3,-8} {4,9} {5,9} {6,12} {7,14}' -f $b.Session,$b.Start.ToString('u'),
-            $b.Kind,$b.Version,(Format-Ms $b.Login),(Format-Ms $b.World),(Format-Ms $files),(Format-Ms $startup 2)
+        # While profiling: frames over 50 ms for the whole game and all addons after entering the world.
+        $first = ''
+        $w = $windows[$b.Session]
+        if ($w) {
+            $game = $slow | Where-Object { $_.Session -eq $b.Session -and $_.Name -eq 'WholeGame' } | Select-Object -First 1
+            $all = $slow | Where-Object { $_.Session -eq $b.Session -and $_.Name -eq 'AllAddOns' } | Select-Object -First 1
+            $first = if ($game -and $all) { 'game {0}, addons {1} over 50 ms' -f $game.Raw[3],$all.Raw[3] } else { '' }
+            if ($w.State -ne 'Done') { $first = "$($w.State) $first".Trim() }
+        }
+        '{0,9}  {1,-20}  {2,-8}  {3,-8} {4,9} {5,9} {6,12} {7,14}  {8}' -f $b.Session,$b.Start.ToString('u'),
+            $b.Kind,$b.Version,(Format-Ms $b.Login),(Format-Ms $b.World),(Format-Ms $files),(Format-Ms $startup 2),$first
     }
     $pick = if ($PSBoundParameters.ContainsKey('Session') -and $boots.ContainsKey($Session)) { $Session }
         else { ($boots.Keys | Sort-Object)[-1] }
@@ -147,6 +178,38 @@ if ($boots.Count) {
     }
     'To login and To world include other addons and the game loading after Olsen Forever.'
     'Startup - means the module started but its login code stopped before finishing, usually on a Lua error.'
+    $w = $windows[$pick]
+    if ($w) {
+        ''
+        $cost = '{0:F2}' -f $w.Cost
+        "First seconds in the world, session ${pick}: $($w.State), $($w.Seconds) s read, $cost ms spent reading the game's profiler."
+        if ($w.State -in 'Off','Unavailable') { "The game's addon profiler was $($w.State.ToLower()), so nothing was read." }
+        if ($w.State -eq 'Cut') { 'Cut means a reload, logout or the end of profiling came first.' }
+        if ($w.Skipped) { "$($w.Skipped) loaded addons left out: their names hold characters the saved format cannot." }
+        $rows = @($slow | Where-Object Session -eq $pick)
+        if ($rows.Count) {
+            'Frames over 5, 10, 50, 100, 500 ms and 1 s in the window. "rose to" is the worst frame since the game'
+            'started counting, reached in the window. "earlier" means it came before; the game keeps it across'
+            'reloads, so it is usually from an earlier reload or the first login.'
+            '     >5   >10   >50  >100  >500   >1s  Worst frame          Addon'
+            foreach ($r in $rows) {
+                $worst = if ($null -ne $r.PeakStop -and $null -ne $r.PeakStart -and $r.PeakStop -gt $r.PeakStart) {
+                    'rose to {0:F1}' -f $r.PeakStop } elseif ($null -ne $r.PeakStop) { 'earlier {0:F1}' -f $r.PeakStop } else { '-' }
+                $c = $r.Raw | ForEach-Object { if ($_) { $_ } else { '-' } }
+                '{0,7}{1,6}{2,6}{3,6}{4,6}{5,6}  {6,-19}  {7}' -f $c[1],$c[2],$c[3],$c[4],$c[5],$c[6],$worst,$r.Name
+            }
+            'The game charges time to the addon whose frame received the event. Other addons: the ten slowest.'
+        }
+        $timeline = @($seconds | Where-Object Session -eq $pick | Sort-Object Second)
+        if ($timeline.Count) {
+            'Each second: frames over 10, 50 and 100 ms'
+            '  Second   Game >10  >50 >100   Addons >10  >50 >100'
+            foreach ($t in $timeline) {
+                $c = $t.Raw | ForEach-Object { if ($_) { $_ } else { '-' } }
+                '{0,8}   {1,8} {2,4} {3,4}   {4,10} {5,4} {6,4}' -f $t.Second,$c[0],$c[1],$c[2],$c[3],$c[4],$c[5]
+            }
+        }
+    }
     ''
 }
 if (!$sessions.Count) {

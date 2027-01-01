@@ -6,6 +6,7 @@ ns.DiagnosticStore = Store
 
 local MAX_EVENTS, MAX_RUNS, MAX_SESSIONS, MAX_BOOTS = 20000, 5, 10, 10
 local history, boots, session, events, sequence, runID
+local latest -- this session's login record, which SaveWindow adds to
 local useful -- the session holds an event other than a settings change
 local function Line(...)
     return table.concat({ "OF1", ... }, "|")
@@ -47,6 +48,30 @@ function Store.SaveBoot(boot)
     end
     boots[#boots + 1] = rows
     while #boots > MAX_BOOTS do table.remove(boots, 1) end
+    latest = rows
+end
+
+local function Opt(n) return n and Ms(n) or "" end
+local function Count(n) return n and ("%.0f"):format(n) or "" end
+
+-- While profiling, the first seconds in the world, added to this session's login record.
+-- A: state (Done, Cut, Off, Unavailable, Failed), seconds read, ms spent reading the
+-- game's profiler, loaded addons left out because the reader cannot hold their names.
+-- P: kind (total, own, other), addon, peak ms at start and end, then frames over
+-- 1, 5, 10, 50, 100, 500 and 1000 ms in the window. Missing figures are empty.
+-- T: second, then frames over 10, 50 and 100 ms for the whole game, then for all addons.
+function Store.SaveWindow(state, seconds, cost, skipped, rows, timeline)
+    if not latest or boots[#boots] ~= latest then return end -- cleared since login
+    latest[#latest + 1] = Line("A", session.id, state, seconds, Ms(cost), skipped)
+    for _, w in ipairs(rows or {}) do
+        local c = w.counts
+        latest[#latest + 1] = Line("P", session.id, w.kind, w.name, Opt(w.peakStart), Opt(w.peakStop),
+            Count(c[1]), Count(c[2]), Count(c[3]), Count(c[4]), Count(c[5]), Count(c[6]), Count(c[7]))
+    end
+    for i, s in ipairs(timeline or {}) do
+        latest[#latest + 1] = Line("T", session.id, i, Count(s[1]), Count(s[2]), Count(s[3]),
+            Count(s[4]), Count(s[5]), Count(s[6]))
+    end
 end
 
 function Store.Clear()
