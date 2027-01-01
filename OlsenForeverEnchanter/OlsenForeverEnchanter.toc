@@ -1,0 +1,14 @@
+## Interface: 16001, 16002
+## Title: Olsen Forever: Enchanter
+## Notes: For enchanters. A disenchant mode on the bag window: everything you can't disenchant dims, and a click on a bright item disenchants it.
+## Author: Olsen Forever
+## Category: Olsen Forever
+## Version: 1.23.0
+## DefaultState: disabled
+## IconTexture: Interface\Icons\INV_Enchant_Disenchant
+## Dependencies: OlsenForever
+## X-OlsenForever-Module: Enchanter
+## X-OlsenForever-Status: experimental
+
+Disenchant.lua
+Menu.lua

@@ -43,7 +43,7 @@ Purchases, quotes, mail and bag changes are handled the moment the game reports 
 
 ## Diagnostics
 
-The recorder keeps warnings and errors by default. It also records every login and reload, with how long each addon in the suite takes to load and start. Since 1.15.0 every module is instrumented: the shared auction engine and mailbox, Consumables, Gear, Enchants, Snack Bar, Buff Back and World Buffs. The **EditMode** filter covers opening, resetting and closing the editor. Choose **All** to include individual moves under each module. The **BagButtons** filter covers buttons on the bag window: finding the window, layout, refreshes and protected button changes held back by combat. Each module README lists what it records. The mailbox, filtered as **Mail**, records opening and closing it, inbox scans, items taken into the bags, purchases it expects and items still on their way, with item IDs only. Since 1.19.0 it skips mails without items and counts only items waiting in the mail, counted as `MailsSkipped` and `ItemCounts`. Lua exceptions still go to the game's error handler and BugGrabber. The recorder does not intercept chat or automatically upload data.
+The recorder keeps warnings and errors by default. It also records every login and reload, with how long each addon in the suite takes to load and start. Since 1.15.0 every module is instrumented: the shared auction engine and mailbox, Consumables, Gear, Enchants, Snack Bar, Buff Back and World Buffs. The **EditMode** filter covers opening, resetting and closing the editor. Choose **All** to include individual moves under each module. The **BagButtons** filter covers buttons on the bag window: finding the window, layout, refreshes and protected button changes held back by combat. **Mage** covers the Comprehend Scroll button and **Enchanter** the disenchant mode, including each cast and its result. Each module README lists what it records. The mailbox, filtered as **Mail**, records opening and closing it, inbox scans, items taken into the bags, purchases it expects and items still on their way, with item IDs only. Since 1.19.0 it skips mails without items and counts only items waiting in the mail, counted as `MailsSkipped` and `ItemCounts`. Lua exceptions still go to the game's error handler and BugGrabber. The recorder does not intercept chat or automatically upload data.
 
 The diagnostics controls and commands are available only in **Dev mode**. Open `/of` and turn it on in General. Without Dev mode the recorder runs in regular mode: warnings, errors and startup times only.
 
@@ -77,6 +77,7 @@ These modules are available from source and excluded from WowUp release ZIPs. In
 
 - [Gear](OlsenForeverGear/README.md) finds armor upgrades for levels 10–49 in the auction house. Requires Auctionator.
 - [Mage](OlsenForeverMage/README.md) adds a Comprehend Scroll button to the bag window: each click deciphers the next scroll you can read.
+- [Enchanter](OlsenForeverEnchanter/README.md) is for enchanters: a disenchant mode on the bag window that dims what you can't disenchant, and disenchants a bright item on click.
 
 ## Install
 

@@ -102,6 +102,7 @@ Register the button once while loading or at login with `OlsenForever.BagButtons
 - `update(b, reason)` sets the state with `b:SetShown`, `b:SetEnabled`, `b:SetIcon`, `b:SetCount` and, for secure buttons, `b:SetAttributes`. It runs when the window opens, after `b:Refresh()` on the next frame, and just before each click on a secure button, with `reason` "click" so the module can look again. Call `b:Refresh()` after bag or spell changes; it does nothing while the window is closed.
 - `secure = true` puts a protected `SecureActionButtonTemplate` over the icon, parented to UIParent. It hides as combat starts, and attributes set in combat apply when it ends. Other buttons take `onClick(b, mouse)`.
 - `tooltip(tip, b)` adds lines to GameTooltip.
+- `b:SetLit(on)` draws a gold border, for a mode that is on. `combatLocked = true` greys an ordinary button in combat and ignores its clicks there. `onHide(b)` runs when the bag window closes. `OlsenForever.BagButtons.Host()` returns 1 and atrocityEssentials' Bags module, 2 for EllesmereUI, or nil, so a module can hook the window itself. `OlsenForeverEnchanter/Disenchant.lua` is the example.
 
 Nothing is cast, bought or used without the player's click. To check a new button, open the bags, click it, toggle the bag-slot row in atrocityEssentials' settings, move the window, and enter and leave combat with the bags open.
 

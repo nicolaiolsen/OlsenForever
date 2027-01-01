@@ -14,8 +14,12 @@
 --           b:SetAttributes({ type = "spell", ... }) end,
 --       tooltip = function(tip, b) tip:AddLine(...) end,
 --       onClick = function(b, mouse) end, -- buttons that aren't secure
+--       combatLocked = true,    -- a button that isn't secure but does nothing in combat
+--       onHide = function(b) end, -- the bag window closed
 --   })
 --   button:Refresh() -- next frame, and only while the window is open
+--   b:SetLit(on) -- a gold border, for a mode that is on
+--   OlsenForever.BagButtons.Host() -- 1 and the atrocityEssentials Bags module, 2 for EllesmereUI, or nil
 --
 -- update(b, reason) runs when the window opens, at Refresh, and just before a click on a
 -- secure button with reason "click".
@@ -100,7 +104,16 @@ local function Attach()
         return false
     end
     host.win:HookScript("OnShow", function() Refresh() end)
-    host.win:HookScript("OnHide", function() HideOverlays() end)
+    host.win:HookScript("OnHide", function()
+        HideOverlays()
+        for _, e in ipairs(entries) do
+            -- One module's error is reported, and the others still hear about it.
+            if e.spec.onHide then
+                local ok, err = pcall(e.spec.onHide, e)
+                if not ok then geterrorhandler()(err) end
+            end
+        end
+    end)
     D.Event("info", MODULE, "HostAttached", span, host.kind)
     D.Finish(span, "Done")
     return true
@@ -136,17 +149,43 @@ local function ShowTip(e, owner)
     if not e.spec.tooltip then return end
     GameTooltip:SetOwner(owner, "ANCHOR_TOP")
     e.spec.tooltip(GameTooltip, e)
-    if e.secure and Locked() then GameTooltip:AddLine("Out of combat only", 1, 0.3, 0.3) end
+    if (e.secure or e.spec.combatLocked) and Locked() then
+        GameTooltip:AddLine("Out of combat only", 1, 0.3, 0.3)
+    end
     GameTooltip:Show()
 end
 
+local GOLD = { 1, 0.82, 0 }
+
 local function Paint(e)
     if not e.cell then return end
-    local off = not e.enabled or (e.secure and Locked())
+    local off = not e.enabled or ((e.secure or e.spec.combatLocked) and Locked())
     e.cell.icon:SetTexture(e.icon)
     e.cell.icon:SetDesaturated(off)
     e.cell.icon:SetAlpha(off and 0.5 or 1)
     e.cell.count:SetText(e.count and e.count > 0 and e.count or "")
+    for _, edge in ipairs(e.cell.lit) do edge:SetShown(e.lit and true or false) end
+end
+
+-- Four thin gold edges over the cell, shown while lit.
+local function MakeLit(cell)
+    local px = OlsenForever.UI and OlsenForever.UI.Pixel and OlsenForever.UI.Pixel() or 1
+    local size = px * 2
+    local edges = {}
+    local function Edge(a, b, width, height)
+        local t = cell:CreateTexture(nil, "OVERLAY", nil, 7)
+        t:SetColorTexture(GOLD[1], GOLD[2], GOLD[3], 1)
+        t:SetPoint(a)
+        t:SetPoint(b)
+        if width then t:SetWidth(width) else t:SetHeight(height) end
+        t:Hide()
+        edges[#edges + 1] = t
+    end
+    Edge("TOPLEFT", "TOPRIGHT", nil, size)
+    Edge("BOTTOMLEFT", "BOTTOMRIGHT", nil, size)
+    Edge("TOPLEFT", "BOTTOMLEFT", size)
+    Edge("TOPRIGHT", "BOTTOMRIGHT", size)
+    return edges
 end
 
 local function MakeCell(e)
@@ -168,6 +207,7 @@ local function MakeCell(e)
     local shine = cell:CreateTexture(nil, "HIGHLIGHT")
     shine:SetAllPoints(cell.icon)
     shine:SetColorTexture(1, 1, 1, 0.15)
+    cell.lit = MakeLit(cell)
     cell:SetScript("OnEnter", function(self)
         -- Clicking the window raises it, and the cell with it, over the secure overlay.
         -- The mouse then reaches the cell: lift the overlay back on top.
@@ -181,8 +221,13 @@ local function MakeCell(e)
     cell:SetScript("OnLeave", function() GameTooltip:Hide() end)
     if not e.secure then
         cell:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-        cell:SetScript("OnClick", function(_, mouse)
-            if e.enabled and e.spec.onClick then e.spec.onClick(e, mouse) end
+        cell:SetScript("OnClick", function(self, mouse)
+            if e.spec.combatLocked and Locked() then return end
+            if e.enabled and e.spec.onClick then
+                e.spec.onClick(e, mouse)
+                Paint(e)
+                if GameTooltip:IsOwned(self) then ShowTip(e, self) end -- its text may follow the state
+            end
         end)
     end
     cell:Hide()
@@ -401,6 +446,15 @@ function Button:SetEnabled(on) self.enabled = on and true or false end
 function Button:SetIcon(texture) self.icon = texture end
 function Button:SetCount(n) self.count = n end
 function Button:SetAttributes(attributes) self.attributes = attributes end
+function Button:SetLit(on)
+    self.lit = on and true or false
+    Paint(self)
+end
+
+-- The bag window found: 1 and the atrocityEssentials Bags module, 2 for EllesmereUI, or nil.
+function BagButtons.Host()
+    if host then return host.kind, host.bags end
+end
 function Button:Refresh() Refresh() end
 
 function BagButtons.Register(spec)
